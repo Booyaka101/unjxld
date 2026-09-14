@@ -1,0 +1,154 @@
+"""The fallback ladder.
+
+Each rung writes into a temp directory on the outbox filesystem with an explicit output
+path, so dnglab never picks a name of its own and a half-written file is never visible in
+the library. A rung that fails, or whose output fails the verify gate, is torn down before
+the next one starts.
+"""
+
+from __future__ import annotations
+
+import shutil
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .dngprobe import DngInfo
+from .runner import Runner, ToolMissing
+from .verify import Verdict, verify_dng, verify_tiff
+
+DNGLAB = "dnglab"
+
+LOSSLESS = "lossless"
+UNCOMPRESSED = "uncompressed"
+PROCESS_RAW = "process-raw"
+
+# How compression settings map onto the DNG rungs that get tried, in order.
+LADDERS = {
+    "auto": (LOSSLESS, UNCOMPRESSED),
+    "lossless": (LOSSLESS,),
+    "uncompressed": (UNCOMPRESSED,),
+}
+
+
+@dataclass(frozen=True)
+class RungResult:
+    rung: str
+    ok: bool
+    output: Path | None
+    verdict: Verdict | None
+    secs: float
+    detail: str
+
+    @property
+    def is_sidecar(self) -> bool:
+        """Rung 3 publishes a TIFF next to the original rather than replacing it."""
+        return self.rung == PROCESS_RAW
+
+
+def dnglab_version(runner: Runner) -> str:
+    try:
+        result = runner.run([DNGLAB, "--version"], timeout=30)
+    except ToolMissing:
+        return "missing"
+    return result.output.strip().split()[-1] if result.ok and result.output.strip() else "unknown"
+
+
+def _convert_argv(rung: str, source: Path, target: Path, embed_raw: bool) -> list[str]:
+    if rung == PROCESS_RAW:
+        return [DNGLAB, "-v", "process-raw", "-f", str(source), str(target)]
+    return [
+        DNGLAB, "-v", "convert",
+        "-c", rung,
+        "--embed-raw", "true" if embed_raw else "false",
+        "-f",
+        str(source), str(target),
+    ]
+
+
+def run_rung(
+    runner: Runner,
+    rung: str,
+    source: Path,
+    info: DngInfo,
+    workdir: Path,
+    *,
+    embed_raw: bool,
+    max_ratio: float,
+    timeout: float,
+) -> RungResult:
+    """Convert into `workdir` and put the result through the gate. Never touches the outbox."""
+    suffix = ".tif" if rung == PROCESS_RAW else ".dng"
+    target = workdir / (source.stem + suffix)
+    started = time.monotonic()
+    try:
+        result = runner.run(_convert_argv(rung, source, target, embed_raw), timeout=timeout)
+    except ToolMissing as exc:
+        return RungResult(rung, False, None, None, time.monotonic() - started, str(exc))
+    secs = time.monotonic() - started
+
+    if not result.ok:
+        _unlink(target)
+        return RungResult(rung, False, None, None, secs, result.error_line())
+    if not target.exists() or target.stat().st_size == 0:
+        _unlink(target)
+        return RungResult(rung, False, None, None, secs, "dnglab reported success but wrote nothing")
+
+    verdict = (
+        verify_tiff(target, info, max_ratio)
+        if rung == PROCESS_RAW
+        else verify_dng(runner, target, info, max_ratio)
+    )
+    if not verdict.ok:
+        _unlink(target)
+        return RungResult(rung, False, None, verdict, secs, "; ".join(verdict.failures))
+    return RungResult(rung, True, target, verdict, secs, verdict.summary)
+
+
+def ladder_for(compression: str) -> tuple[str, ...]:
+    return LADDERS.get(compression, LADDERS["auto"]) + (PROCESS_RAW,)
+
+
+def convert(
+    runner: Runner,
+    source: Path,
+    info: DngInfo,
+    workdir: Path,
+    *,
+    compression: str,
+    embed_raw: bool,
+    max_ratio: float,
+    timeout: float,
+    on_rung_failed=None,
+) -> RungResult:
+    """Walk the ladder until a rung passes the gate. The last failure is what gets returned."""
+    last: RungResult | None = None
+    for rung in ladder_for(compression):
+        last = run_rung(
+            runner, rung, source, info, workdir,
+            embed_raw=embed_raw, max_ratio=max_ratio, timeout=timeout,
+        )
+        # A rung that lost its child to shutdown has not told us anything about the file, so
+        # climbing on would only log two more meaningless failures.
+        if last.ok or runner.shutting_down:
+            return last
+        if on_rung_failed:
+            on_rung_failed(last)
+    return last
+
+
+def _unlink(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def copy_with_metadata(source: Path, target: Path) -> None:
+    """shutil.copy2 into place, tolerating a destination filesystem with no xattr support."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    try:
+        shutil.copystat(source, target)
+    except OSError:
+        pass

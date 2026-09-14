@@ -1,0 +1,64 @@
+name: compat matrix
+
+# The README table is measured, so it goes stale on its own: a new dnglab release, a new
+# libraw-bin in Debian, or a new fixture all change it. This reruns the measurement weekly
+# and opens a PR when the numbers move.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: build the test image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: test
+          load: true
+          tags: unjxld:test
+
+      - name: record the tool versions
+        run: |
+          docker run --rm --entrypoint dnglab unjxld:test --version
+          docker run --rm --entrypoint dpkg-query unjxld:test -W -f '${Version}\n' libraw-bin
+
+      - name: fetch fixtures
+        run: scripts/fetch-fixtures.sh
+
+      - name: measure
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src unjxld:test \
+            python3 -m unjxld.matrix run tests/fixtures/*.dng \
+            --json compat-matrix.json --readme README.md
+
+      - name: full suite against the same image
+        run: docker run --rm -v "$PWD:/src" -w /src unjxld:test python3 -m pytest
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compat-matrix
+          path: compat-matrix.json
+
+      - name: open a PR if the table moved
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "chore: refresh the measured compat matrix"
+          title: "Refresh the measured compat matrix"
+          body: |
+            Weekly rerun of `python -m unjxld.matrix`. The README table changed, which
+            means dnglab, libraw-bin or a fixture changed under us. Check the diff before
+            merging: a rung that stopped working is a real regression, not a doc update.
+          branch: chore/compat-matrix
+          delete-branch: true
+          add-paths: README.md

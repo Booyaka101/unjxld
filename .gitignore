@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/fixtures/
+compat-matrix.json
+.venv/
+*.sqlite3
+*.db

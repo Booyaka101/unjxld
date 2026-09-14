@@ -1,0 +1,72 @@
+services:
+  unjxld:
+    image: ghcr.io/booyaka101/unjxld:0.1.0
+    container_name: unjxld
+    restart: unless-stopped
+    environment:
+      # Where new DNGs land. Scanned recursively, never written to unless
+      # UNJXLD_ORIGINALS is move or delete.
+      UNJXLD_INBOX: /inbox
+      # What the photo server reads. Must not be inside the inbox.
+      UNJXLD_OUTBOX: /outbox
+      UNJXLD_QUARANTINE: /quarantine
+      UNJXLD_STATE: /state
+
+      UNJXLD_SCAN_INTERVAL: "30"
+      UNJXLD_STABLE_CHECKS: "3"
+      UNJXLD_STABLE_INTERVAL: "5"
+
+      # auto tries lossless then uncompressed. lossless or uncompressed pin one.
+      UNJXLD_COMPRESSION: auto
+      UNJXLD_EMBED_RAW: "false"
+      # true copies DNGs LibRaw already reads straight through, untouched.
+      UNJXLD_ONLY_UNREADABLE: "true"
+      # keep | move | delete. keep is the safe default; move needs the originals volume.
+      UNJXLD_ORIGINALS: keep
+      UNJXLD_MAX_OUTPUT_RATIO: "6"
+      UNJXLD_CONCURRENCY: "1"
+      UNJXLD_PRESERVE_MTIME: "true"
+      UNJXLD_DRY_RUN: "false"
+      UNJXLD_METRICS_PORT: "9109"
+      UNJXLD_LOG: json
+      # Per ladder rung, not per file. Raise it if a 200 MP file on a slow NAS gets killed.
+      UNJXLD_CONVERT_TIMEOUT: "1800"
+      # Quarantined files are already retried when DNGLab's version changes. This forces it.
+      UNJXLD_RETRY_QUARANTINED: "false"
+      TZ: Europe/London
+
+    # Run as the user that owns the library, so the photo server can read the outbox.
+    user: "1000:1000"
+    volumes:
+      - /srv/photos/incoming:/inbox:ro
+      - /srv/photos/library/unjxld:/outbox
+      - /srv/photos/quarantine:/quarantine
+      - unjxld-state:/state
+      # Only needed when UNJXLD_ORIGINALS=move:
+      # - /srv/photos/originals:/originals
+    ports:
+      - "9109:9109"
+
+volumes:
+  unjxld-state:
+
+# Pointing Immich at the outbox
+# -----------------------------
+# unjxld never talks to Immich. It writes ordinary files into a folder, and Immich's
+# external library feature picks them up on its own scan.
+#
+# 1. Mount the same outbox into the Immich server, read-only, at a path Immich can see:
+#
+#    immich-server:
+#      volumes:
+#        - /srv/photos/library/unjxld:/usr/src/app/external/unjxld:ro
+#
+# 2. In Immich: Administration > External Libraries > Create Library, owner = your user,
+#    import path = /usr/src/app/external/unjxld. Scan settings let you set the interval.
+#
+# 3. Do not point Immich at /srv/photos/incoming as well, or it will index both the
+#    unreadable originals and the converted copies and show you duplicates.
+#
+# The same shape works for PhotoPrism (originals path), Nextcloud Memories (an external
+# storage mount) and Lychee (an imported folder). None of them need unjxld to do more than
+# write a file.
