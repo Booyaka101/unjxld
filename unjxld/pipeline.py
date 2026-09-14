@@ -72,11 +72,15 @@ def sweep_temp(outbox: Path) -> int:
 
 
 def iter_candidates(root: Path):
-    """Every *.dng under root, case-insensitively, without following symlinks."""
+    """Every *.dng under root, case-insensitively, without following symlinks.
+
+    Dotted names are skipped in both directions. macOS writing to an SMB share leaves a
+    4 KB AppleDouble `._photo.dng` beside every real one, and those are not DNGs.
+    """
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
         for name in sorted(filenames):
-            if not name.lower().endswith(".dng"):
+            if name.startswith(".") or not name.lower().endswith(".dng"):
                 continue
             path = Path(dirpath) / name
             if path.is_symlink() or not path.is_file():

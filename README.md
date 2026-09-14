@@ -200,8 +200,9 @@ upgrade. Both only apply to files that are in the inbox: quarantining moves the 
 out, so unless the inbox is read-only you have to put it back. Nothing walks the quarantine
 folder on its own.
 
-**Inbox and outbox are the same directory.** Refused at startup with exit code 1. So is an
-outbox or quarantine nested inside the inbox, which would rescan its own output forever.
+**Inbox and outbox are the same directory.** Refused at startup with exit code 1. So is any
+two of inbox, outbox, quarantine, state and the originals directory pointing at the same
+place, and so is any of them nested inside the inbox.
 
 **A read-only inbox with `UNJXLD_ORIGINALS=move`.** Logged as `config-degraded` and
 downgraded to `keep` rather than failing every file.
@@ -236,6 +237,10 @@ filesystem with no working `flock`, typically an old NFS mount, it logs `lock-un
 and runs anyway.
 
 **Symlinks.** Not followed, in either direction.
+
+**Dotted filenames.** Skipped, files as well as directories. macOS writing to an SMB share
+leaves a 4 KB AppleDouble `._photo.dng` beside every real one, and quarantining those would
+bury the failures that matter.
 
 ## Working out why a file did not convert
 

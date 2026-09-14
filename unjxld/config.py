@@ -134,7 +134,8 @@ def validate(cfg: Config) -> Config:
     if not 1 <= cfg.metrics_port <= 65535:
         raise ConfigError(f"UNJXLD_METRICS_PORT out of range: {cfg.metrics_port}")
 
-    roles = {"UNJXLD_INBOX": cfg.inbox, "UNJXLD_OUTBOX": cfg.outbox, "UNJXLD_QUARANTINE": cfg.quarantine}
+    roles = {"UNJXLD_INBOX": cfg.inbox, "UNJXLD_OUTBOX": cfg.outbox,
+             "UNJXLD_QUARANTINE": cfg.quarantine, "UNJXLD_STATE": cfg.state}
     if cfg.originals == "move":
         roles["UNJXLD_ORIGINALS_DIR"] = cfg.originals_dir
     resolved = {name: _norm(p) for name, p in roles.items()}
@@ -143,12 +144,13 @@ def validate(cfg: Config) -> Config:
         for b in names[i + 1:]:
             if resolved[a] == resolved[b]:
                 raise ConfigError(f"{a} and {b} are the same directory ({resolved[a]}); they must be distinct")
-    # Nesting is as bad as equality: an outbox under the inbox gets rescanned, and a
+    # Nesting is as bad as equality: an outbox under the inbox gets rescanned and a
     # quarantine under the inbox retries its own failures forever.
     for name in names:
         if name != "UNJXLD_INBOX" and _is_within(resolved[name], resolved["UNJXLD_INBOX"]):
             raise ConfigError(
-                f"{name} ({resolved[name]}) is inside UNJXLD_INBOX ({resolved['UNJXLD_INBOX']}); it would be rescanned"
+                f"{name} ({resolved[name]}) is inside UNJXLD_INBOX ({resolved['UNJXLD_INBOX']}); "
+                "everything unjxld writes has to live outside the folder it scans"
             )
     return cfg
 

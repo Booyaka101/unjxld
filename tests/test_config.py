@@ -172,3 +172,14 @@ def test_ledger_lives_under_state():
 def test_validate_returns_the_config_it_was_given():
     cfg = Config(inbox=Path("/a"), outbox=Path("/b"), quarantine=Path("/c"))
     assert validate(cfg) is cfg
+
+
+def test_the_state_directory_must_be_its_own(tmp_path):
+    shared = str(tmp_path / "out")
+    with pytest.raises(ConfigError, match="same directory"):
+        load(roles(tmp_path, UNJXLD_OUTBOX=shared, UNJXLD_STATE=shared))
+
+
+def test_the_state_directory_may_not_live_in_the_inbox(tmp_path):
+    with pytest.raises(ConfigError, match="inside UNJXLD_INBOX"):
+        load(roles(tmp_path, UNJXLD_STATE=str(tmp_path / "inbox" / "state")))

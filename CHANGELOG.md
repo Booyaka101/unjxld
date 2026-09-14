@@ -52,6 +52,9 @@ First release. Multi-arch image at `ghcr.io/booyaka101/unjxld:0.1.0`.
 - An unexpected error on one file is counted and logged and the scan carries on. That now
   covers a state volume that has filled up, which surfaces as a sqlite error rather than
   an OSError and used to end the process.
+- Dotted filenames are skipped the way dotted directories already were, so the AppleDouble
+  stubs macOS leaves on an SMB share do not fill the quarantine folder.
+- `UNJXLD_STATE` joins the startup check that every directory unjxld is given is its own.
 - Structured JSON or plain text logging, `UNJXLD_DRY_RUN`, `UNJXLD_CONCURRENCY`, and
   optional TOML configuration at `/config/unjxld.toml`.
 - `python -m unjxld.matrix`, which measures every fixture through the whole ladder and

@@ -109,6 +109,18 @@ would have failed `git diff --exit-code` on a run that measured exactly the same
 config tests were the same three lines under different names and tripped the clone check at
 67%; they are one test now.
 
+**AppleDouble stubs would have filled the quarantine.** The walker skipped dotted
+directories but not dotted files. A Mac copying to an SMB share writes a 4 KB `._photo.dng`
+beside every real one; the probe rejects each as not-a-TIFF and quarantines it, burying the
+failures that matter under hundreds that do not. Dotted names are skipped in both directions
+now.
+
+**`UNJXLD_STATE` was left out of the directory checks.** Inbox, outbox, quarantine and the
+originals folder were checked for being distinct and for being nested in the inbox; the state
+folder was not, so pointing it at the inbox put a sqlite database and its WAL inside the
+folder being scanned. It is in the check now, and the nesting message is phrased for any of
+them.
+
 Full suite after the pass: 208 passed in the image, up from 192. Clone check: 0 pairs at or
 above 50% in the runtime, 0 at or above 60% in the tests. The compat table regenerates
 byte-identical.

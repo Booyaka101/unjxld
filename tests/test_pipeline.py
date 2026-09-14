@@ -115,6 +115,15 @@ def test_scan_skips_dot_directories(tmp_path):
     assert [p.name for p in iter_candidates(root)] == ["real.dng"]
 
 
+def test_scan_skips_appledouble_stubs(tmp_path):
+    """macOS on an SMB share writes a 4 KB ._name.dng beside every real one."""
+    root = tmp_path / "inbox"
+    root.mkdir(parents=True)
+    (root / "real.dng").write_bytes(b"x")
+    (root / "._real.dng").write_bytes(b"x")
+    assert [p.name for p in iter_candidates(root)] == ["real.dng"]
+
+
 def test_scan_of_a_missing_root_yields_nothing(tmp_path):
     assert list(iter_candidates(tmp_path / "nope")) == []
 
