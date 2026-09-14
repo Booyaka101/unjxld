@@ -73,8 +73,8 @@ First release. Multi-arch image at `ghcr.io/booyaka101/unjxld:0.1.0`.
 - The content key hashes the first and last MiB plus the size. Two files differing only in
   the middle and identical in length would collide. Not reachable with real camera output,
   but worth knowing.
-- There is no notification or webhook when a file is quarantined. Watch
-  `unjxld_quarantined_total`.
+- There is no notification or webhook when a file is quarantined. Alert on
+  `unjxld_ledger_files{outcome="quarantined"}`, which survives a restart.
 - Quarantine moves the original out of the inbox, so an automatic retry after a DNGLab
   upgrade only happens if that file is put back. Nothing rescans the quarantine folder.
 
