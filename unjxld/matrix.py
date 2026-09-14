@@ -198,7 +198,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     dnglab = dnglab_version(runner)
-    rows = [measure(path, runner) for path in args.fixtures]
+    # Sorted, not in argv order: CI gates on the table being byte-identical to a fresh
+    # measurement, and a shell glob and a hand-typed list must not disagree.
+    rows = [measure(path, runner) for path in sorted(args.fixtures)]
     table = render_table(rows, dnglab)
     print(table)
 

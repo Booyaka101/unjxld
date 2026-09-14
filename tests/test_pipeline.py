@@ -6,6 +6,7 @@ The rungs themselves are exercised for real in test_e2e.py.
 from __future__ import annotations
 
 import os
+import sqlite3
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -17,16 +18,18 @@ from fakes import UNSUPPORTED, FakeRunner
 from files import put_bytes
 from unjxld import pipeline as pipeline_module
 from unjxld.config import Config
-from unjxld.ledger import PASSTHROUGH, QUARANTINED, Ledger, content_key
+from unjxld.ledger import FAILED, PASSTHROUGH, QUARANTINED, Ledger, content_key
 from unjxld.log import configure
 from unjxld.metrics import Metrics
 from unjxld.pipeline import (
     DEFERRED,
     REUSED,
     SKIPPED,
+    TEMP_PREFIX,
     Pipeline,
     exif_timestamp,
     iter_candidates,
+    sweep_temp,
 )
 
 
@@ -374,3 +377,29 @@ def test_rehashing_follows_size_and_mtime(bench, hash_calls, rewrite, hashes):
         os.utime(src, (0, 0))
     pipe.process(src)
     assert len(hash_calls) == hashes
+
+
+def test_a_ledger_that_blows_up_fails_one_file_not_the_daemon(bench, monkeypatch):
+    """A full state volume arrives as sqlite3.OperationalError, which is not an OSError."""
+    bench.put("a.dng", NON_JXL)
+    monkeypatch.setattr(
+        bench.ledger, "record",
+        lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("database or disk is full")),
+    )
+    outcome = bench.pipeline().process(bench.cfg.inbox / "a.dng")
+    assert outcome.action == FAILED
+    assert bench.metrics.snapshot()["unjxld_failed_total"] == 1
+
+
+def test_sweeping_reclaims_temp_directories_a_killed_run_left_behind(bench):
+    stale = bench.cfg.outbox / TEMP_PREFIX / (TEMP_PREFIX + "abc123")
+    stale.mkdir(parents=True)
+    (stale / "half.dng").write_bytes(b"x" * 5000)
+    assert sweep_temp(bench.cfg.outbox) == 5000
+    assert not stale.exists()
+    assert (bench.cfg.outbox / TEMP_PREFIX).is_dir()
+
+
+def test_sweeping_an_outbox_that_never_converted_anything_is_a_no_op(bench):
+    assert sweep_temp(bench.cfg.outbox) == 0
+    assert sweep_temp(bench.cfg.outbox / "not-here") == 0

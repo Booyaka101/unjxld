@@ -30,6 +30,7 @@ from unjxld.config import Config
 from unjxld.dngprobe import probe
 from unjxld.ledger import CONVERTED, Ledger, content_key
 from unjxld.log import configure
+from unjxld.metrics import LEDGER_FILES
 from unjxld.runner import Runner
 from unjxld.verify import raw_identify
 
@@ -158,6 +159,7 @@ def test_a_jxl_dng_reaches_the_outbox_readable(tree):
     assert (identified.width, identified.height) == (source.width, source.height)
     assert daemon.metrics.snapshot()["unjxld_converted_total"] == 1
     assert daemon.metrics.rungs()["lossless"] == 1
+    assert daemon.metrics.labels(LEDGER_FILES)["converted"] == 1
     assert list(tree.quarantine.rglob("*.dng")) == []
 
 
@@ -377,6 +379,9 @@ def test_metrics_and_healthz(daemon_process):
         assert f"# TYPE {name} " in body
     assert 'unjxld_build_info{' in body
     assert 'unjxld_rung_total{rung="lossless"}' in body
+    # Pre-seeded at zero: a dashboard query for an outcome that has not happened yet
+    # should come back with a number rather than with nothing.
+    assert 'unjxld_ledger_files{outcome="quarantined"} 0' in body
 
 
 def test_unknown_path_is_404(daemon_process):

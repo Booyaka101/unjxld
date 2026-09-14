@@ -12,6 +12,7 @@ from unjxld import __version__
 from unjxld.__main__ import (
     EXIT_CONFIG,
     EXIT_OK,
+    EXIT_RUNTIME,
     Daemon,
     acquire_state_lock,
     main,
@@ -19,6 +20,8 @@ from unjxld.__main__ import (
 )
 from unjxld.config import Config, ConfigError
 from unjxld.log import configure
+from unjxld.metrics import LEDGER_FILES
+from unjxld.pipeline import TEMP_PREFIX
 
 
 def distinct_dng(name: str) -> bytes:
@@ -172,3 +175,39 @@ def test_a_second_daemon_will_not_share_a_state_directory(cfg):
     second = acquire_state_lock(cfg.state)
     assert second is not None
     second.close()
+
+
+def test_the_ledger_gauge_survives_a_restart_the_counters_do_not(cfg):
+    put(cfg, ["a.dng", "b.dng"])
+    first = daemon_for(cfg)
+    try:
+        first.scan_once()
+    finally:
+        first.ledger.close()
+    assert first.metrics.labels(LEDGER_FILES) == {
+        "converted": 0, "passthrough": 2, "quarantined": 0, "failed": 0,
+    }
+    second = daemon_for(cfg)
+    try:
+        second.scan_once()
+    finally:
+        second.ledger.close()
+    assert second.metrics.snapshot()["unjxld_passthrough_total"] == 0
+    assert second.metrics.labels(LEDGER_FILES)["passthrough"] == 2
+
+
+def test_a_scan_that_raises_is_logged_and_reported_not_crashed(cfg, monkeypatch):
+    daemon = daemon_for(cfg)
+    monkeypatch.setattr(daemon, "scan_once", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert daemon.run() == EXIT_RUNTIME
+    assert daemon.metrics.snapshot()["unjxld_up"] == 0
+
+
+def test_startup_sweeps_temp_directories_a_killed_run_left_behind(cfg, capsys):
+    prepare_directories(cfg)
+    stale = cfg.outbox / TEMP_PREFIX / (TEMP_PREFIX + "dead")
+    stale.mkdir(parents=True)
+    (stale / "half.dng").write_bytes(b"x" * 1234)
+    assert daemon_for(cfg).run() == EXIT_OK
+    assert not stale.exists()
+    assert '"swept"' in capsys.readouterr().out

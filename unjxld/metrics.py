@@ -21,15 +21,28 @@ _COUNTERS = {
     "unjxld_scans_total": "Completed scan passes.",
 }
 
-# Which rung a conversion landed on is the one operational question the flat counters
-# cannot answer: an inbox drifting from lossless to process-raw is degrading quietly.
-_RUNGS = ("lossless", "uncompressed", "process-raw")
-
 _GAUGES = {
     "unjxld_last_scan_timestamp_seconds": "Unix time the last scan pass finished.",
     "unjxld_scan_duration_seconds": "Wall-clock seconds of the last scan pass.",
     "unjxld_pending_files": "Candidate files the last scan left unfinished.",
     "unjxld_up": "Always 1 while the scan loop is running.",
+}
+
+RUNG_TOTAL = "unjxld_rung_total"
+LEDGER_FILES = "unjxld_ledger_files"
+
+# Series that carry one label. Every member is pre-seeded at zero so a query for a rung or
+# an outcome that has not happened yet returns 0 instead of nothing at all.
+_LABELLED = {
+    # Which rung a conversion landed on is the one operational question the flat counters
+    # cannot answer: an inbox drifting from lossless to process-raw is degrading quietly.
+    RUNG_TOTAL: ("counter", "rung", "Conversions that succeeded on each ladder rung.",
+                 ("lossless", "uncompressed", "process-raw")),
+    # The flat counters restart at zero with the process, so an alert on
+    # unjxld_quarantined_total goes quiet after every container restart. This one is read
+    # back from the ledger each scan and survives.
+    LEDGER_FILES: ("gauge", "outcome", "Files the ledger is holding, by outcome.",
+                   ("converted", "passthrough", "quarantined", "failed")),
 }
 
 
@@ -38,7 +51,7 @@ class Metrics:
         self._lock = threading.Lock()
         self._counters = dict.fromkeys(_COUNTERS, 0.0)
         self._gauges = dict.fromkeys(_GAUGES, 0.0)
-        self._rungs = dict.fromkeys(_RUNGS, 0.0)
+        self._labelled = {name: dict.fromkeys(spec[3], 0.0) for name, spec in _LABELLED.items()}
         self._gauges["unjxld_up"] = 1.0
         self.dnglab_version = dnglab_version
 
@@ -50,17 +63,32 @@ class Metrics:
         with self._lock:
             self._gauges[name] = value
 
-    def inc_rung(self, rung: str) -> None:
+    def inc_label(self, name: str, label: str, amount: float = 1.0) -> None:
         with self._lock:
-            self._rungs[rung] = self._rungs.get(rung, 0.0) + 1.0
+            series = self._labelled[name]
+            series[label] = series.get(label, 0.0) + amount
+
+    def set_labels(self, name: str, values: dict[str, float]) -> None:
+        """Replace a labelled series, keeping the pre-seeded members that are absent at zero."""
+        with self._lock:
+            series = self._labelled[name]
+            for label in series:
+                series[label] = 0.0
+            series.update(values)
+
+    def labels(self, name: str) -> dict[str, float]:
+        with self._lock:
+            return dict(self._labelled[name])
 
     def snapshot(self) -> dict[str, float]:
         with self._lock:
             return {**self._counters, **self._gauges}
 
+    def inc_rung(self, rung: str) -> None:
+        self.inc_label(RUNG_TOTAL, rung)
+
     def rungs(self) -> dict[str, float]:
-        with self._lock:
-            return dict(self._rungs)
+        return self.labels(RUNG_TOTAL)
 
     def render(self) -> str:
         values = self.snapshot()
@@ -71,10 +99,10 @@ class Metrics:
         ]
         for name, help_text in _COUNTERS.items():
             lines += [f"# HELP {name} {help_text}", f"# TYPE {name} counter", f"{name} {_num(values[name])}"]
-        lines += ["# HELP unjxld_rung_total Conversions that succeeded on each ladder rung.",
-                  "# TYPE unjxld_rung_total counter"]
-        for rung, count in self.rungs().items():
-            lines.append(f'unjxld_rung_total{{rung="{_esc(rung)}"}} {_num(count)}')
+        for name, (kind, label, help_text, _) in _LABELLED.items():
+            lines += [f"# HELP {name} {help_text}", f"# TYPE {name} {kind}"]
+            for value, count in self.labels(name).items():
+                lines.append(f'{name}{{{label}="{_esc(value)}"}} {_num(count)}')
         for name, help_text in _GAUGES.items():
             lines += [f"# HELP {name} {help_text}", f"# TYPE {name} gauge", f"{name} {_num(values[name])}"]
         return "\n".join(lines) + "\n"

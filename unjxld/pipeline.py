@@ -55,6 +55,22 @@ def exif_timestamp(value: str | None) -> float | None:
     return naive.replace(tzinfo=timezone.utc).timestamp()
 
 
+def sweep_temp(outbox: Path) -> int:
+    """Remove temp directories a previous run left behind. Returns the bytes reclaimed.
+
+    A convert that dies to SIGKILL, an OOM or a power cut skips the pipeline's own cleanup
+    and strands a part-written DNG on the outbox filesystem where nothing would ever look
+    at it again. Safe only because the state lock means we are the one daemon here.
+    """
+    root = outbox / TEMP_PREFIX
+    reclaimed = 0
+    for leftover in sorted(root.glob(TEMP_PREFIX + "*")):
+        for dirpath, _, filenames in os.walk(leftover):
+            reclaimed += sum(_size_of(Path(dirpath) / name) for name in filenames)
+        shutil.rmtree(leftover, ignore_errors=True)
+    return reclaimed
+
+
 def iter_candidates(root: Path):
     """Every *.dng under root, case-insensitively, without following symlinks."""
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -84,7 +100,9 @@ class Pipeline:
             return self._process(src, rel)
         except FileNotFoundError:
             return Outcome(SKIPPED, rel, "disappeared before it could be read")
-        except OSError as exc:
+        # Anything at all, because one unreadable file must not be able to end the daemon.
+        # A full state volume surfaces here as sqlite3.OperationalError, not as OSError.
+        except Exception as exc:
             self.metrics.inc("unjxld_failed_total")
             emit("error", src=rel, detail=f"{type(exc).__name__}: {exc}")
             return Outcome(FAILED, rel, str(exc))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import signal
@@ -17,8 +18,8 @@ from .config import Config, ConfigError, load
 from .convert import dnglab_version
 from .ledger import Ledger
 from .log import configure, emit
-from .metrics import Metrics, serve
-from .pipeline import DEFERRED, Pipeline, iter_candidates
+from .metrics import LEDGER_FILES, Metrics, serve
+from .pipeline import DEFERRED, Pipeline, iter_candidates, sweep_temp
 from .runner import Runner
 
 EXIT_OK = 0
@@ -114,6 +115,7 @@ class Daemon:
 
         if walked and not self.stop.is_set():
             self.ledger.prune_stat_cache(candidates)
+        self.metrics.set_labels(LEDGER_FILES, self.ledger.counts())
 
         elapsed = time.monotonic() - started
         self.metrics.inc("unjxld_scans_total")
@@ -141,10 +143,19 @@ class Daemon:
              scan_interval=self.cfg.scan_interval, concurrency=self.cfg.concurrency)
         if self.dnglab in ("missing", "unknown"):
             emit("dnglab-missing", detail="dnglab is not on PATH; every conversion will fail")
+        reclaimed = sweep_temp(self.cfg.outbox)
+        if reclaimed:
+            emit("swept", bytes=reclaimed,
+                 detail="temp files from a run that was killed mid-convert")
 
+        failed = False
         try:
             while not self.stop.is_set():
-                self.scan_once()
+                try:
+                    self.scan_once()
+                except Exception as exc:  # a bad pass is not a reason to stop scanning
+                    failed = True
+                    emit("scan-failed", detail=f"{type(exc).__name__}: {exc}")
                 if self.cfg.once:
                     break
                 self.stop.wait(self.cfg.scan_interval)
@@ -158,7 +169,8 @@ class Daemon:
                  converted=int(totals["unjxld_converted_total"]),
                  passthrough=int(totals["unjxld_passthrough_total"]),
                  quarantined=int(totals["unjxld_quarantined_total"]))
-        return EXIT_OK
+        # A daemon that is asked to stop has done its job; a --once run reports its pass.
+        return EXIT_RUNTIME if failed and self.cfg.once else EXIT_OK
 
     def shutdown(self, signum: int, _frame: object) -> None:
         """SIGTERM during a convert kills the child; the temp directory is cleaned by the pipeline."""
@@ -180,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unjxld {__version__}")
         return EXIT_OK
 
+    lock = None
     try:
         cfg = load()
         configure(cfg.log)
@@ -190,9 +203,18 @@ def main(argv: list[str] | None = None) -> int:
         emit("config-error", detail=str(exc))
         return EXIT_CONFIG
 
-    daemon = Daemon(cfg)
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, daemon.shutdown)
+    try:
+        daemon = Daemon(cfg)
+        # Not in the main thread means no signal handlers, which is fine for an embedded run.
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with contextlib.suppress(ValueError):
+                signal.signal(sig, daemon.shutdown)
+    except Exception as exc:  # opening the ledger is the realistic failure here
+        emit("startup-failed", detail=f"{type(exc).__name__}: {exc}")
+        if lock is not None:
+            lock.close()
+        return EXIT_RUNTIME
+
     try:
         return daemon.run()
     except Exception as exc:  # last resort: a crash should still say why

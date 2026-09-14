@@ -63,6 +63,56 @@ Unit tests alone, no Docker and no fixtures:
 python -m pytest --ignore=tests/test_e2e.py
 ```
 
+## Second review pass
+
+A full read of every module after 0.1.0 was committed, looking for real defects rather than
+for things to tidy. Six changes came out of it, all measured on this machine.
+
+**Temp directories were never reclaimed after a hard kill.** SIGTERM is handled, but a
+SIGKILL, an OOM kill or a power cut skips the pipeline's cleanup and strands a part-written
+DNG under `outbox/.unjxld-tmp/`. Nothing ever looked there again. The daemon now sweeps that
+folder at startup, where the state lock guarantees it is the only one running. Demonstrated
+with a 3,000,000 byte leftover: `{"event": "swept", "bytes": 3000000}` on the next start.
+
+**One bad file could end the daemon.** `Pipeline.process` caught `OSError`, which does not
+cover a full state volume: sqlite raises `sqlite3.OperationalError`. That escaped the scan
+loop and killed the process. It is now caught per file, counted in `unjxld_failed_total`,
+and the scan moves on. The run loop has a second guard so a scan that blows up for any
+other reason is logged and retried on the next interval rather than being fatal.
+
+**The startup path could still print a traceback.** `Daemon(cfg)` opens the sqlite ledger
+and sat outside every handler, so an unopenable state volume produced a Python traceback
+rather than a message. It now emits `startup-failed` and exits 2.
+
+**Alerting on quarantine was resting on a counter that restarts at zero.** Added
+`unjxld_ledger_files{outcome=...}`, read back from the ledger on every scan. Proved by
+restarting a live container:
+
+```
+=== before restart ===          === after restart ===
+unjxld_converted_total 1        unjxld_converted_total 0
+unjxld_quarantined_total 1      unjxld_quarantined_total 0
+ledger_files{converted} 1       ledger_files{converted} 1
+ledger_files{quarantined} 1     ledger_files{quarantined} 1
+```
+
+The README now points at the gauge as the thing to alert on. Adding a second labelled
+series would have meant copying the rung block, so the two share one table-driven render
+instead.
+
+**The compat table depended on argv order.** CI passes `tests/fixtures/*.dng` and gets
+alphabetical order from the shell; a hand-typed list in another order rewrote the table and
+would have failed `git diff --exit-code` on a run that measured exactly the same thing.
+`unjxld.matrix` now sorts.
+
+**Two dead things removed.** `Ifd.children` was written and never read. Two parametrized
+config tests were the same three lines under different names and tripped the clone check at
+67%; they are one test now.
+
+Full suite after the pass: 208 passed in the image, up from 192. Clone check: 0 pairs at or
+above 50% in the runtime, 0 at or above 60% in the tests. The compat table regenerates
+byte-identical.
+
 ## What we missed
 
 Written as part of the final review pass. These are real limits, not hypotheticals.
@@ -77,6 +127,10 @@ Written as part of the final review pass. These are real limits, not hypothetica
   the code path is identical because the probe keys on Compression 52546 rather than on the
   camera. We have no Adobe fixture and no paid Adobe product to make one, so that row of
   the compat table is genuinely absent rather than quietly assumed.
+- **A photo deleted from the outbox is not republished.** The ledger says the content is
+  settled and the path row points at a file that is gone, so the next scan re-does it. That
+  one works. What does not is a photo deleted from the outbox whose original is also gone
+  from the inbox: nothing is left to rescan. The originals are the backup, not us.
 - **The quarantine folder is not rescanned on its own.** Quarantining moves the original
   out of the inbox, so the retry-after-upgrade logic only fires if the file is put back, or
   if the inbox was read-only and the file never left. Found during the review pass, where
@@ -89,8 +143,8 @@ Written as part of the final review pass. These are real limits, not hypothetica
   10% and asserts the dimensions otherwise. A converter that silently cropped 5% would pass.
 - **Nothing removes an outbox file when its original is deleted.** Deliberate: the outbox is
   what the photo server indexes, and deleting from under it would lose the photo.
-- **No webhook or notification on quarantine.** `unjxld_quarantined_total` is the hook, and
-  the README says to alert on it.
+- **No webhook or notification on quarantine.** `unjxld_ledger_files{outcome="quarantined"}`
+  is the hook, and the README says to alert on it.
 
 ## What is missing, and what we built because of it
 

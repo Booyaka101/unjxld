@@ -33,7 +33,6 @@ class TiffError(Exception):
 class Ifd:
     offset: int
     tags: dict[int, object] = field(default_factory=dict)
-    children: list[int] = field(default_factory=list)
 
     def int_tag(self, tag: int) -> int | None:
         v = self.tags.get(tag)
@@ -157,7 +156,6 @@ def walk(fh: BinaryIO, size: int, want: frozenset[int], subifd_tags: frozenset[i
             if isinstance(v, tuple):
                 for child in v:
                     if isinstance(child, int):
-                        ifd.children.append(child)
                         queue.append(child)
         queue.append(nxt)
     return reader, ifds

@@ -44,6 +44,14 @@ First release. Multi-arch image at `ghcr.io/booyaka101/unjxld:0.1.0`.
   not leave a dead row behind for every photo it ever held.
 - `unjxld_rung_total{rung=...}`, so a fleet that starts falling off the lossless rung is
   visible in Prometheus rather than only in the logs.
+- `unjxld_ledger_files{outcome=...}`, read back from the ledger on every scan. The flat
+  counters restart at zero with the process, so this is the series to alert on for
+  quarantined files.
+- Temp directories from a run that was killed without warning, by SIGKILL, the OOM killer
+  or a power cut, are swept on the next start and the reclaimed bytes logged.
+- An unexpected error on one file is counted and logged and the scan carries on. That now
+  covers a state volume that has filled up, which surfaces as a sqlite error rather than
+  an OSError and used to end the process.
 - Structured JSON or plain text logging, `UNJXLD_DRY_RUN`, `UNJXLD_CONCURRENCY`, and
   optional TOML configuration at `/config/unjxld.toml`.
 - `python -m unjxld.matrix`, which measures every fixture through the whole ladder and

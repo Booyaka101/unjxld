@@ -116,13 +116,6 @@ def test_missing_toml_file_is_fine(tmp_path):
     ("UNJXLD_COMPRESSION", "jpegxl"),
     ("UNJXLD_ORIGINALS", "archive"),
     ("UNJXLD_LOG", "syslog"),
-])
-def test_bad_enum_values(tmp_path, key, value):
-    with pytest.raises(ConfigError, match=key):
-        load(roles(tmp_path, **{key: value}))
-
-
-@pytest.mark.parametrize(("key", "value"), [
     ("UNJXLD_SCAN_INTERVAL", "0"),
     ("UNJXLD_STABLE_CHECKS", "0"),
     ("UNJXLD_STABLE_INTERVAL", "0"),
@@ -132,7 +125,7 @@ def test_bad_enum_values(tmp_path, key, value):
     ("UNJXLD_METRICS_PORT", "70000"),
     ("UNJXLD_METRICS_PORT", "0"),
 ])
-def test_out_of_range_values(tmp_path, key, value):
+def test_a_rejected_value_names_its_own_variable(tmp_path, key, value):
     with pytest.raises(ConfigError, match=key):
         load(roles(tmp_path, **{key: value}))
 

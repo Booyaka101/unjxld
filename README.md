@@ -161,7 +161,7 @@ the environment wins over the file.
 | `unjxld_passthrough_total` | counter | Readable non-JPEG-XL files copied through unchanged. |
 | `unjxld_reused_total` | counter | Files published by copying an earlier conversion of the same content. |
 | `unjxld_skipped_total` | counter | Files the ledger had already settled. |
-| `unjxld_quarantined_total` | counter | Files moved to quarantine after every rung failed. **This is the one to alert on.** |
+| `unjxld_quarantined_total` | counter | Files moved to quarantine after every rung failed. |
 | `unjxld_failed_total` | counter | Files that errored without reaching quarantine. |
 | `unjxld_bytes_in_total` | counter | Total input bytes converted. |
 | `unjxld_bytes_out_total` | counter | Total output bytes written. |
@@ -171,6 +171,7 @@ the environment wins over the file.
 | `unjxld_last_scan_timestamp_seconds` | gauge | Unix time the last scan pass finished. Alert if it stops moving. |
 | `unjxld_scan_duration_seconds` | gauge | Wall-clock seconds of the last scan pass. |
 | `unjxld_pending_files` | gauge | Candidate files the last scan left unfinished, usually still uploading. |
+| `unjxld_ledger_files{outcome}` | gauge | Files the ledger is holding, by outcome, read back from disk on every scan. **This is the one to alert on**, on `outcome="quarantined"`: unlike the counters it survives a restart. |
 | `unjxld_up` | gauge | 1 while the scan loop is running, 0 after a clean shutdown. |
 | `unjxld_build_info{version,dnglab_version}` | gauge | Always 1. The labels are the point. |
 
@@ -211,6 +212,16 @@ daemon keeps running.
 **SIGTERM mid-convert.** The DNGLab child is killed (its whole process group, on Linux),
 the temp directory is removed, and the process exits 0. Nothing half-written is left in the
 outbox.
+
+**SIGKILL, an OOM kill or a power cut mid-convert.** There is no chance to clean up, so a
+part-written file is left in `outbox/.unjxld-tmp/`. The next start sweeps that folder and
+logs a `swept` event with the bytes reclaimed. Nothing outside `.unjxld-tmp` is touched,
+and the leading dot keeps photo servers from indexing it in the meantime.
+
+**Something unexpected goes wrong on one file.** It is counted in `unjxld_failed_total`,
+logged as an `error` event with the exception type, and the scan moves on to the next file.
+A single bad file cannot take the sidecar down, and neither can a state volume that has
+filled up: the ledger write fails, the file is retried on the next pass.
 
 **CJK and emoji filenames.** Handled. The image sets `LANG=C.UTF-8` so Python's filesystem
 encoding is UTF-8.

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from unjxld import matrix
 from unjxld.matrix import END, START, FixtureRow, RungRow, render_table, splice_readme
 
 JXL_ROW = FixtureRow(
@@ -71,3 +72,24 @@ def test_splice_refuses_a_readme_with_no_markers(tmp_path):
     readme.write_text("no markers here\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="compat-matrix:start"):
         splice_readme(readme, "table")
+
+
+def test_the_row_order_does_not_depend_on_argv_order(tmp_path, monkeypatch):
+    """A shell glob and a hand-typed argument list have to produce the same table, or the
+    CI diff gate fires on a run that measured exactly the same thing."""
+    names = ["b.dng", "a.dng", "c.dng"]
+    for name in names:
+        (tmp_path / name).write_bytes(b"x" * 16)
+    monkeypatch.setattr(matrix, "dnglab_version", lambda runner: "0.8.0")
+    monkeypatch.setattr(matrix, "measure", lambda path, runner: FixtureRow(path.name, 16))
+    readme = tmp_path / "README.md"
+    readme.write_text(f"{START}\n{END}\n", encoding="utf-8")
+
+    assert matrix.main(["run", *[str(tmp_path / n) for n in names], "--readme", str(readme)]) == 0
+    rows = [line for line in readme.read_text(encoding="utf-8").splitlines() if line.startswith("| `")]
+    assert [line.split("`")[1] for line in rows] == ["a.dng", "b.dng", "c.dng"]
+
+
+def test_a_fixture_that_is_not_there_is_named_not_measured(tmp_path, capsys):
+    assert matrix.main(["run", str(tmp_path / "absent.dng")]) == 1
+    assert "absent.dng" in capsys.readouterr().err
