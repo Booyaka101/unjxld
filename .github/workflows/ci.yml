@@ -44,7 +44,7 @@ jobs:
       - name: dnglab version
         run: docker run --rm --entrypoint dnglab unjxld:test --version
       - name: fetch fixtures
-        run: scripts/fetch-fixtures.sh
+        run: bash scripts/fetch-fixtures.sh
       - name: full suite
         run: docker run --rm -v "$PWD:/src" -w /src unjxld:test python3 -m pytest
       - name: compat matrix

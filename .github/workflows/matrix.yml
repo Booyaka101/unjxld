@@ -34,7 +34,7 @@ jobs:
           docker run --rm --entrypoint dpkg-query unjxld:test -W -f '${Version}\n' libraw-bin
 
       - name: fetch fixtures
-        run: scripts/fetch-fixtures.sh
+        run: bash scripts/fetch-fixtures.sh
 
       - name: measure
         run: |
