@@ -47,6 +47,8 @@ class Config:
     # per rung, not per file.
     convert_timeout: float = 1800.0
     retry_quarantined: bool = False
+    verify_raw_checksum: bool = True
+    auto_skip_jxl: bool = True
 
     @property
     def ledger_path(self) -> Path:

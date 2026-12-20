@@ -7,11 +7,34 @@ walker fetches only the tags named below.
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .tiffwalk import Ifd, TiffError, walk
+
+if TYPE_CHECKING:
+    from .runner import Runner
+
+LIBRAW_CAPS_DNGSDK = 1 << 1
+LIBRAW_JXL_MIN_VERSION = (0, 22)
+RAW_IDENTIFY = "raw-identify"
+
+_LIBRAW_VERSION_RE = re.compile(r"(?:libraw[^\d]{0,12})?(\d+)\.(\d+)(?:\.(\d+))?", re.IGNORECASE)
+_CAPS_HEX_RE = re.compile(r"\b(?:capabilities|caps)\s*[:=]\s*0x([0-9a-fA-F]+)\b", re.IGNORECASE)
+_DNGSDK_DISABLED_RE = re.compile(
+    r"(?:\bNO_DNGSDK\b|\bUSE_DNGSDK\s*=\s*(?:0|false|off|no)\b|-UUSE_DNGSDK)",
+    re.IGNORECASE,
+)
+_DNGSDK_ENABLED_RE = re.compile(
+    r"(?:\bUSE_DNGSDK(?:\s*=\s*(?:1|true|on|yes))?\b|\bLIBRAW_CAPS_DNGSDK\b|\bDNGSDK\b)",
+    re.IGNORECASE,
+)
+_LIBRAW_SONAMES = ("libraw.so.23", "libraw_r.so.23", "libraw.so.20", "libraw_r.so.20", "libraw.so")
 
 NEW_SUBFILE_TYPE = 254
 IMAGE_WIDTH = 256
@@ -190,4 +213,153 @@ def probe(path: str | os.PathLike[str]) -> DngInfo:
         images=images,
         primary=pick_primary(images),
         tags_present=frozenset(t for ifd in ifds for t in ifd.tags),
+    )
+
+
+@dataclass(frozen=True)
+class LibRawCapabilities:
+    """Version and USE_DNGSDK build capability reported by the host LibRaw."""
+
+    version: tuple[int, ...] | None
+    version_str: str | None
+    use_dngsdk: bool
+    capabilities_mask: int | None = None
+    source: str = "unknown"
+    detail: str = ""
+
+    @property
+    def supports_jxl_dng(self) -> bool:
+        """True when LibRaw >= 0.22 is compiled with USE_DNGSDK for native DNG 1.7 JXL."""
+        return (
+            self.version is not None
+            and self.version >= LIBRAW_JXL_MIN_VERSION
+            and self.use_dngsdk
+        )
+
+
+def parse_libraw_version(text: str) -> tuple[tuple[int, ...] | None, str | None]:
+    """Extract a (major, minor[, patch]) tuple and display string from LibRaw output."""
+    if not text:
+        return None, None
+    named = re.search(r"libraw[^\d\n]{0,12}(\d+)\.(\d+)(?:\.(\d+))?", text, re.IGNORECASE)
+    match = named or _LIBRAW_VERSION_RE.search(text)
+    if match is None:
+        return None, None
+    parts = tuple(int(g) for g in match.groups() if g is not None)
+    return parts, ".".join(str(p) for p in parts)
+
+
+def parse_libraw_capabilities(
+    text: str,
+    *,
+    caps_mask: int | None = None,
+    source: str = "cli",
+) -> LibRawCapabilities:
+    """Parse LibRaw version and USE_DNGSDK support from text output and/or C bitmask."""
+    version, version_str = parse_libraw_version(text)
+    mask = caps_mask
+    if mask is None and text:
+        hex_match = _CAPS_HEX_RE.search(text)
+        if hex_match:
+            mask = int(hex_match.group(1), 16)
+
+    if mask is not None:
+        use_dngsdk = bool(mask & LIBRAW_CAPS_DNGSDK)
+    elif text and _DNGSDK_DISABLED_RE.search(text):
+        use_dngsdk = False
+    elif text and _DNGSDK_ENABLED_RE.search(text):
+        use_dngsdk = True
+    else:
+        use_dngsdk = False
+
+    ver_label = version_str or "unknown"
+    dngsdk_label = "yes" if use_dngsdk else "no"
+    detail = f"LibRaw {ver_label} (USE_DNGSDK={dngsdk_label})"
+    return LibRawCapabilities(
+        version=version,
+        version_str=version_str,
+        use_dngsdk=use_dngsdk,
+        capabilities_mask=mask,
+        source=source,
+        detail=detail,
+    )
+
+
+def _load_libraw_cdll() -> object | None:
+    candidates: list[str] = []
+    for name in ("raw", "raw_r"):
+        found = ctypes.util.find_library(name)
+        if found:
+            candidates.append(found)
+    if os.name == "posix":
+        candidates.extend(_LIBRAW_SONAMES)
+    for candidate in candidates:
+        try:
+            return ctypes.CDLL(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def _probe_libraw_ctypes(lib: object | None = None) -> LibRawCapabilities | None:
+    handle = lib if lib is not None else _load_libraw_cdll()
+    if handle is None:
+        return None
+    try:
+        version_fn = getattr(handle, "libraw_version")
+        caps_fn = getattr(handle, "libraw_capabilities")
+        if hasattr(version_fn, "restype"):
+            version_fn.restype = ctypes.c_char_p
+        if hasattr(caps_fn, "restype"):
+            caps_fn.restype = ctypes.c_uint
+        raw_ver = version_fn()
+        ver_text = raw_ver.decode("utf-8", errors="replace") if isinstance(raw_ver, bytes) else str(raw_ver)
+        mask = int(caps_fn())
+    except (OSError, AttributeError, TypeError, ValueError):
+        return None
+    return parse_libraw_capabilities(ver_text, caps_mask=mask, source="libraw-ctypes")
+
+
+def probe_libraw_capabilities(
+    runner: Runner | None = None,
+    *,
+    lib: object | None = None,
+    use_ctypes: bool = True,
+    timeout: float = 15.0,
+) -> LibRawCapabilities:
+    """Detect whether the runtime LibRaw is >= 0.22 compiled with USE_DNGSDK.
+
+    Checks an injected library handle first, then `raw-identify -v` via `runner`, then the
+    host `libraw` shared library via ctypes. Fails closed (supports_jxl_dng=False) when
+    LibRaw version or build capabilities cannot be verified.
+    """
+    if lib is not None:
+        detected = _probe_libraw_ctypes(lib)
+        if detected is not None:
+            return detected
+
+    if runner is not None:
+        from .runner import ToolMissing
+
+        try:
+            result = runner.run([RAW_IDENTIFY, "-v"], timeout=timeout)
+        except ToolMissing:
+            result = None
+        if result is not None and result.output.strip():
+            parsed = parse_libraw_capabilities(result.output, source="raw-identify")
+            if parsed.version is not None or parsed.use_dngsdk or parsed.capabilities_mask is not None:
+                return parsed
+
+    if use_ctypes:
+        detected = _probe_libraw_ctypes()
+        if detected is not None:
+            return detected
+
+    return LibRawCapabilities(
+        version=None,
+        version_str=None,
+        use_dngsdk=False,
+        capabilities_mask=None,
+        source="unavailable",
+        detail="LibRaw version and USE_DNGSDK capability unavailable",
     )

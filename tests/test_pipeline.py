@@ -18,6 +18,8 @@ from fakes import UNSUPPORTED, FakeRunner
 from files import put_bytes
 from unjxld import pipeline as pipeline_module
 from unjxld.config import Config
+from unjxld.convert import AUTO_SKIP, convert, should_auto_skip
+from unjxld.dngprobe import LIBRAW_CAPS_DNGSDK, LibRawCapabilities, probe
 from unjxld.ledger import FAILED, PASSTHROUGH, QUARANTINED, Ledger, content_key
 from unjxld.log import configure
 from unjxld.metrics import Metrics
@@ -71,6 +73,7 @@ def bench(tmp_path):
 
 
 NON_JXL = tb.dng(primary=tb.raw_ifd(compression=7))
+JXL_DNG = tb.dng(primary=tb.raw_ifd())
 # A JPEG that someone renamed to .dng: SOI then APP0/JFIF.
 JPEG_NAMED_DNG = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + b"JFIF" + bytes(4096)
 
@@ -412,3 +415,76 @@ def test_sweeping_reclaims_temp_directories_a_killed_run_left_behind(bench):
 def test_sweeping_an_outbox_that_never_converted_anything_is_a_no_op(bench):
     assert sweep_temp(bench.cfg.outbox) == 0
     assert sweep_temp(bench.cfg.outbox / "not-here") == 0
+
+
+def test_jxl_auto_skips_when_libraw_022_has_dngsdk(bench):
+    caps = LibRawCapabilities(
+        version=(0, 22, 0),
+        version_str="0.22.0",
+        use_dngsdk=True,
+        capabilities_mask=LIBRAW_CAPS_DNGSDK,
+        source="libraw-ctypes",
+        detail="LibRaw 0.22.0 (USE_DNGSDK=yes)",
+    )
+    src = bench.put("2025/jxl.dng", JXL_DNG)
+    pipe = Pipeline(bench.cfg, bench.ledger, bench.metrics, bench.runner, "0.8.0", bench.stop, libraw_caps=caps)
+    outcome = pipe.process(src)
+    assert outcome.action == PASSTHROUGH
+    assert "auto-skip" in outcome.detail
+    assert (bench.cfg.outbox / "2025/jxl.dng").read_bytes() == JXL_DNG
+    assert not any(c[0] == "dnglab" for c in bench.runner.calls)
+
+
+def test_jxl_auto_skip_falls_back_when_raw_identify_refuses_file(bench):
+    caps = LibRawCapabilities(
+        version=(0, 22, 0),
+        version_str="0.22.0",
+        use_dngsdk=True,
+        capabilities_mask=LIBRAW_CAPS_DNGSDK,
+        source="libraw-ctypes",
+        detail="LibRaw 0.22.0 (USE_DNGSDK=yes)",
+    )
+    bench.runner.text = UNSUPPORTED
+    src = bench.put("2025/bad_jxl.dng", JXL_DNG)
+    pipe = Pipeline(bench.cfg, bench.ledger, bench.metrics, bench.runner, "0.8.0", bench.stop, libraw_caps=caps)
+    outcome = pipe.process(src)
+    # Without a real dnglab binary in FakeRunner, attempting conversion quarantines instead of passing through.
+    assert outcome.action == QUARANTINED
+    assert any(c[0] == "dnglab" for c in bench.runner.calls)
+
+
+def test_jxl_auto_skip_can_be_disabled_via_config(bench):
+    caps = LibRawCapabilities(
+        version=(0, 22, 0),
+        version_str="0.22.0",
+        use_dngsdk=True,
+        capabilities_mask=LIBRAW_CAPS_DNGSDK,
+        source="libraw-ctypes",
+        detail="LibRaw 0.22.0 (USE_DNGSDK=yes)",
+    )
+    src = bench.put("jxl.dng", JXL_DNG)
+    cfg = replace(bench.cfg, auto_skip_jxl=False)
+    pipe = Pipeline(cfg, bench.ledger, bench.metrics, bench.runner, "0.8.0", bench.stop, libraw_caps=caps)
+    outcome = pipe.process(src)
+    assert outcome.action == QUARANTINED
+    assert any(c[0] == "dnglab" for c in bench.runner.calls)
+
+
+def test_convert_auto_skip_returns_auto_skip_rung(tmp_path):
+    src = put_bytes(tmp_path / "jxl.dng", JXL_DNG)
+    info = probe(src)
+    caps = LibRawCapabilities((0, 22, 1), "0.22.1", True, LIBRAW_CAPS_DNGSDK, "libraw-ctypes", "LibRaw 0.22.1 (USE_DNGSDK=yes)")
+    runner = FakeRunner()
+    skip, detail = should_auto_skip(runner, src, info, capabilities=caps)
+    assert skip is True
+    assert "auto-skip" in detail
+
+    result = convert(
+        runner, src, info, tmp_path / "work",
+        compression="auto", embed_raw=False, max_ratio=6.0, timeout=30.0,
+        capabilities=caps, auto_skip_jxl=True,
+    )
+    assert result.ok
+    assert result.rung == AUTO_SKIP
+    assert result.is_auto_skipped
+    assert not any(c[0] == "dnglab" for c in runner.calls)

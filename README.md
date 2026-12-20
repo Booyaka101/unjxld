@@ -89,13 +89,20 @@ outbox filesystem and the publish step is a single `os.replace`.
 
 ## Verification
 
-A converted file only reaches the outbox if all four of these hold.
+A converted file only reaches the outbox if all five of these hold.
 
 - The primary raw IFD's Compression is now 1 or 7, so a LibRaw build can decode it.
 - ColorMatrix1, AsShotNeutral, UniqueCameraModel and DateTimeOriginal are still there.
 - Dimensions match the input, allowing up to 10% for DNGLab's default `--crop best`.
+- `dnglab analyze --raw-checksum` produces the exact same decoded raw-plane checksum on
+  source and output (closing the 10% dimension window against silent raw-pixel loss unless
+  explicitly relaxed via `UNJXLD_VERIFY_RAW_CHECKSUM=false`).
 - `raw-identify` reports an unpacker and a raw size, and the output is no more than
   `UNJXLD_MAX_OUTPUT_RATIO` times the input.
+
+When the runtime LibRaw is 0.22 or newer compiled with `USE_DNGSDK` and `raw-identify`
+decodes a JPEG-XL DNG directly, `UNJXLD_AUTO_SKIP_JXL=true` (with
+`UNJXLD_ONLY_UNREADABLE=true`) copies the file through unchanged instead of converting it.
 
 Debian bookworm's `raw-identify` (libraw-bin 0.20.2) exits 0 no matter what. It exits 0 on a decode failure, on a file of
 random bytes, and on a path that does not exist. unjxld parses its output instead of
@@ -115,7 +122,7 @@ the whole ladder and rewrites the table below from what it actually observed.
 
 The ladder column is what conversion produces. With the default `UNJXLD_ONLY_UNREADABLE=true` the rows LibRaw already reads are copied through untouched instead, so that column is what you get if you turn it off.
 
-Measured by `python -m unjxld.matrix` with dnglab 0.8.0 and Debian libraw-bin, unjxld 0.1.0.
+Measured by `python -m unjxld.matrix` with dnglab 0.8.0 and Debian libraw-bin, unjxld 0.2.0.
 <!-- compat-matrix:end -->
 
 ## Configuration
@@ -137,6 +144,8 @@ the environment wins over the file.
 | `UNJXLD_COMPRESSION` | `auto` | `auto`, `lossless` or `uncompressed`. `auto` tries lossless then uncompressed. |
 | `UNJXLD_EMBED_RAW` | `false` | Passed to DNGLab. `true` keeps the original raw inside the output, roughly doubling its size. |
 | `UNJXLD_ONLY_UNREADABLE` | `true` | Copy DNGs LibRaw already reads through untouched. Set `false` to convert everything. |
+| `UNJXLD_VERIFY_RAW_CHECKSUM` | `true` | Require `dnglab analyze --raw-checksum` to match between source and converted DNG. Set `false` to relax explicitly. |
+| `UNJXLD_AUTO_SKIP_JXL` | `true` | Skip JPEG-XL conversion when LibRaw >= 0.22 with `USE_DNGSDK` natively decodes the input (requires `UNJXLD_ONLY_UNREADABLE=true`). |
 | `UNJXLD_ORIGINALS` | `keep` | `keep`, `move` or `delete`. Degrades to `keep` with a warning on a read-only inbox. |
 | `UNJXLD_MAX_OUTPUT_RATIO` | `6` | Reject an output more than this many times the input's size. |
 | `UNJXLD_CONCURRENCY` | `1` | Files converted in parallel. DNGLab is already multi-threaded. |
