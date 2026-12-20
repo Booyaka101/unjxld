@@ -122,7 +122,7 @@ the whole ladder and rewrites the table below from what it actually observed.
 
 The ladder column is what conversion produces. With the default `UNJXLD_ONLY_UNREADABLE=true` the rows LibRaw already reads are copied through untouched instead, so that column is what you get if you turn it off.
 
-Measured by `python -m unjxld.matrix` with dnglab 0.8.0 and Debian libraw-bin, unjxld 0.1.0.
+Measured by `python -m unjxld.matrix` with dnglab 0.8.0 and Debian libraw-bin, unjxld 0.2.0.
 <!-- compat-matrix:end -->
 
 ## Configuration

@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning is
 [semantic](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-20
+
+### Added
+
+- Hard `dnglab analyze --raw-checksum` verification invariant in `verify_dng`: closes the
+  10% `DIMENSION_TOLERANCE` loophole by proving source and output share the exact decoded
+  raw-plane checksum, failing closed on checksum mismatch or verification error unless
+  explicitly relaxed via `UNJXLD_VERIFY_RAW_CHECKSUM=false`.
+- LibRaw 0.22+ `USE_DNGSDK` capability probe (`dngprobe.probe_libraw_capabilities`) and
+  JPEG-XL auto-skip (`convert.should_auto_skip`, `UNJXLD_AUTO_SKIP_JXL=true`): detects
+  native DNG 1.7 JPEG-XL support via `raw-identify -v` or the `libraw` C ABI
+  (`LIBRAW_CAPS_DNGSDK`) and copies readable JPEG-XL DNGs through unchanged without
+  running `dnglab`.
+
 ## [0.1.0] - 2026-09-14
 
 First release. Multi-arch image at `ghcr.io/booyaka101/unjxld:0.1.0`.
