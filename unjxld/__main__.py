@@ -16,6 +16,7 @@ from pathlib import Path
 from . import __version__
 from .config import Config, ConfigError, load
 from .convert import dnglab_version
+from .dngprobe import probe_libraw_capabilities
 from .ledger import Ledger
 from .log import configure, emit
 from .metrics import LEDGER_FILES, Metrics, serve
@@ -88,9 +89,13 @@ class Daemon:
         self.stop = threading.Event()
         self.runner = Runner()
         self.dnglab = dnglab_version(self.runner)
+        self.libraw_caps = probe_libraw_capabilities(self.runner)
         self.metrics = Metrics(self.dnglab)
         self.ledger = Ledger(cfg.ledger_path)
-        self.pipeline = Pipeline(cfg, self.ledger, self.metrics, self.runner, self.dnglab, self.stop)
+        self.pipeline = Pipeline(
+            cfg, self.ledger, self.metrics, self.runner, self.dnglab, self.stop,
+            libraw_caps=self.libraw_caps,
+        )
 
     def scan_once(self) -> int:
         started = time.monotonic()
@@ -136,10 +141,15 @@ class Daemon:
         except OSError as exc:
             emit("metrics-unavailable", port=self.cfg.metrics_port, detail=str(exc))
 
-        emit("started", version=__version__, dnglab=self.dnglab, inbox=str(self.cfg.inbox),
+        emit("started", version=__version__, dnglab=self.dnglab,
+             libraw=self.libraw_caps.version_str, libraw_dngsdk=self.libraw_caps.use_dngsdk,
+             inbox=str(self.cfg.inbox),
              outbox=str(self.cfg.outbox), quarantine=str(self.cfg.quarantine),
              compression=self.cfg.compression, originals=self.cfg.originals,
-             only_unreadable=self.cfg.only_unreadable, dry_run=self.cfg.dry_run,
+             only_unreadable=self.cfg.only_unreadable,
+             verify_raw_checksum=self.cfg.verify_raw_checksum,
+             auto_skip_jxl=self.cfg.auto_skip_jxl,
+             dry_run=self.cfg.dry_run,
              scan_interval=self.cfg.scan_interval, concurrency=self.cfg.concurrency)
         if self.dnglab in ("missing", "unknown"):
             emit("dnglab-missing", detail="dnglab is not on PATH; every conversion will fail")

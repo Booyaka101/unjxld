@@ -38,6 +38,8 @@ def test_defaults_match_the_documented_ones(tmp_path):
     assert cfg.convert_timeout == 1800.0
     assert cfg.retry_quarantined is False
     assert cfg.once is False
+    assert cfg.verify_raw_checksum is True
+    assert cfg.auto_skip_jxl is True
 
 
 def test_env_is_parsed_into_real_types(tmp_path):

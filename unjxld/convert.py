@@ -13,15 +13,17 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .dngprobe import DngInfo
+from . import JXL_COMPRESSION
+from .dngprobe import DngInfo, LibRawCapabilities, probe_libraw_capabilities
 from .runner import Runner, ToolMissing
-from .verify import Verdict, verify_dng, verify_tiff
+from .verify import RawChecksum, Verdict, raw_identify, verify_dng, verify_tiff
 
 DNGLAB = "dnglab"
 
 LOSSLESS = "lossless"
 UNCOMPRESSED = "uncompressed"
 PROCESS_RAW = "process-raw"
+AUTO_SKIP = "auto-skip"
 
 # How compression settings map onto the DNG rungs that get tried, in order.
 LADDERS = {
@@ -44,6 +46,33 @@ class RungResult:
     def is_sidecar(self) -> bool:
         """Rung 3 publishes a TIFF next to the original rather than replacing it."""
         return self.rung == PROCESS_RAW
+
+    @property
+    def is_auto_skipped(self) -> bool:
+        """True when LibRaw >= 0.22 with USE_DNGSDK already decodes the JPEG-XL DNG."""
+        return self.rung == AUTO_SKIP
+
+
+def should_auto_skip(
+    runner: Runner,
+    source: Path,
+    info: DngInfo,
+    capabilities: LibRawCapabilities | None = None,
+    *,
+    verify_readable: bool = True,
+) -> tuple[bool, str]:
+    """Decide whether a JPEG-XL DNG can skip conversion because LibRaw natively decodes it."""
+    if info.compression != JXL_COMPRESSION:
+        return False, "not JPEG-XL"
+    caps = capabilities if capabilities is not None else probe_libraw_capabilities(runner)
+    if not caps.supports_jxl_dng:
+        return False, caps.detail or "LibRaw lacks 0.22+ USE_DNGSDK support"
+    if not verify_readable:
+        return True, f"auto-skip: {caps.detail}"
+    identified = raw_identify(runner, source)
+    if not identified.readable:
+        return False, f"{caps.detail}, but raw-identify refused input: {identified.message}"
+    return True, f"auto-skip: {caps.detail}; {identified.message}"
 
 
 def dnglab_version(runner: Runner) -> str:
@@ -76,6 +105,8 @@ def run_rung(
     embed_raw: bool,
     max_ratio: float,
     timeout: float,
+    verify_raw_checksum: bool = True,
+    source_checksum: RawChecksum | None = None,
 ) -> RungResult:
     """Convert into `workdir` and put the result through the gate. Never touches the outbox."""
     suffix = ".tif" if rung == PROCESS_RAW else ".dng"
@@ -97,7 +128,14 @@ def run_rung(
     verdict = (
         verify_tiff(target, info, max_ratio)
         if rung == PROCESS_RAW
-        else verify_dng(runner, target, info, max_ratio)
+        else verify_dng(
+            runner,
+            target,
+            info,
+            max_ratio,
+            verify_raw_checksum=verify_raw_checksum,
+            source_checksum=source_checksum,
+        )
     )
     if not verdict.ok:
         _unlink(target)
@@ -120,13 +158,23 @@ def convert(
     max_ratio: float,
     timeout: float,
     on_rung_failed=None,
+    verify_raw_checksum: bool = True,
+    auto_skip_jxl: bool = True,
+    capabilities: LibRawCapabilities | None = None,
 ) -> RungResult:
     """Walk the ladder until a rung passes the gate. The last failure is what gets returned."""
+    if auto_skip_jxl:
+        started = time.monotonic()
+        skip, detail = should_auto_skip(runner, source, info, capabilities=capabilities)
+        if skip:
+            return RungResult(AUTO_SKIP, True, None, None, time.monotonic() - started, detail)
+
     last: RungResult | None = None
     for rung in ladder_for(compression):
         last = run_rung(
             runner, rung, source, info, workdir,
             embed_raw=embed_raw, max_ratio=max_ratio, timeout=timeout,
+            verify_raw_checksum=verify_raw_checksum,
         )
         # A rung that lost its child to shutdown has not told us anything about the file, so
         # climbing on would only log two more meaningless failures.

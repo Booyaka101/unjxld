@@ -9,7 +9,16 @@ import pytest
 
 import tiffbuild as tb
 from unjxld import JXL_COMPRESSION
-from unjxld.dngprobe import ImageIfd, ProbeError, pick_primary, probe
+from unjxld.dngprobe import (
+    LIBRAW_CAPS_DNGSDK,
+    ImageIfd,
+    ProbeError,
+    parse_libraw_capabilities,
+    parse_libraw_version,
+    pick_primary,
+    probe,
+    probe_libraw_capabilities,
+)
 from unjxld.tiffwalk import MAX_IFDS
 
 
@@ -197,3 +206,61 @@ def test_directory_is_not_a_file(tmp_path):
 def test_utf8_filename(tmp_path):
     path = write(tmp_path, tb.dng(subs=[tb.raw_ifd()]), name="家族写真 \U0001f4f7.dng")
     assert probe(path).compression == JXL_COMPRESSION
+
+
+def test_parse_libraw_version_extracts_tuple():
+    assert parse_libraw_version("0.22.0-Release") == ((0, 22, 0), "0.22.0")
+    assert parse_libraw_version("LibRaw 0.20.2") == ((0, 20, 2), "0.20.2")
+    assert parse_libraw_version("no version here") == (None, None)
+
+
+def test_parse_libraw_capabilities_requires_022_and_dngsdk():
+    old_with_sdk = parse_libraw_capabilities("LibRaw 0.21.2 USE_DNGSDK")
+    assert old_with_sdk.use_dngsdk is True
+    assert old_with_sdk.supports_jxl_dng is False
+
+    new_no_sdk = parse_libraw_capabilities("LibRaw 0.22.0 capabilities=0x01")
+    assert new_no_sdk.use_dngsdk is False
+    assert new_no_sdk.supports_jxl_dng is False
+
+    disabled_sdk = parse_libraw_capabilities("LibRaw 0.22.0 USE_DNGSDK=0")
+    assert disabled_sdk.use_dngsdk is False
+    assert disabled_sdk.supports_jxl_dng is False
+
+    supported_text = parse_libraw_capabilities("LibRaw 0.22.0 USE_DNGSDK")
+    assert supported_text.use_dngsdk is True
+    assert supported_text.supports_jxl_dng is True
+
+    supported_mask = parse_libraw_capabilities("0.22.1-Release", caps_mask=LIBRAW_CAPS_DNGSDK | 1)
+    assert supported_mask.use_dngsdk is True
+    assert supported_mask.supports_jxl_dng is True
+
+
+def test_probe_libraw_capabilities_via_ctypes_handle():
+    class FakeLib:
+        def libraw_version(self):
+            return b"0.22.0-Release"
+
+        def libraw_capabilities(self):
+            return LIBRAW_CAPS_DNGSDK | 0x80
+
+    caps = probe_libraw_capabilities(lib=FakeLib(), use_ctypes=False)
+    assert caps.source == "libraw-ctypes"
+    assert caps.version == (0, 22, 0)
+    assert caps.use_dngsdk is True
+    assert caps.supports_jxl_dng is True
+
+
+def test_probe_libraw_capabilities_via_runner_and_fail_closed():
+    from fakes import FakeRunner
+
+    supported = probe_libraw_capabilities(
+        FakeRunner(libraw_version_text="LibRaw 0.22.0 (USE_DNGSDK)"),
+        use_ctypes=False,
+    )
+    assert supported.source == "raw-identify"
+    assert supported.supports_jxl_dng is True
+
+    unavailable = probe_libraw_capabilities(FakeRunner(missing=True), use_ctypes=False)
+    assert unavailable.source == "unavailable"
+    assert unavailable.supports_jxl_dng is False

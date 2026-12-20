@@ -15,8 +15,8 @@ from pathlib import Path
 
 from . import JXL_COMPRESSION
 from .config import Config
-from .convert import convert, copy_with_metadata
-from .dngprobe import DngInfo, ProbeError, probe
+from .convert import convert, copy_with_metadata, should_auto_skip
+from .dngprobe import DngInfo, LibRawCapabilities, ProbeError, probe, probe_libraw_capabilities
 from .ledger import CONVERTED, FAILED, PASSTHROUGH, QUARANTINED, Ledger, content_key
 from .log import emit
 from .metrics import Metrics
@@ -90,13 +90,20 @@ def iter_candidates(root: Path):
 
 class Pipeline:
     def __init__(self, cfg: Config, ledger: Ledger, metrics: Metrics, runner: Runner,
-                 dnglab_version: str, stop: threading.Event) -> None:
+                 dnglab_version: str, stop: threading.Event,
+                 libraw_caps: LibRawCapabilities | None = None) -> None:
         self.cfg = cfg
         self.ledger = ledger
         self.metrics = metrics
         self.runner = runner
         self.dnglab_version = dnglab_version
         self.stop = stop
+        self._libraw_caps = libraw_caps
+
+    def _get_libraw_caps(self) -> LibRawCapabilities:
+        if self._libraw_caps is None:
+            self._libraw_caps = probe_libraw_capabilities(self.runner)
+        return self._libraw_caps
 
     def process(self, src: Path) -> Outcome:
         rel = self._relative(src)
@@ -134,12 +141,18 @@ class Pipeline:
 
         emit("probed", src=rel, summary=info.summary())
 
-        if info.compression != JXL_COMPRESSION and self.cfg.only_unreadable:
-            identified = raw_identify(self.runner, src)
-            if identified.readable:
-                return self._passthrough(key, src, rel, info, identified.message)
-            emit("unreadable", src=rel, compression=info.compression,
-                 detail="not JPEG-XL but LibRaw refuses it, converting anyway")
+        if self.cfg.only_unreadable:
+            if info.compression != JXL_COMPRESSION:
+                identified = raw_identify(self.runner, src)
+                if identified.readable:
+                    return self._passthrough(key, src, rel, info, identified.message)
+                emit("unreadable", src=rel, compression=info.compression,
+                     detail="not JPEG-XL but LibRaw refuses it, converting anyway")
+            elif self.cfg.auto_skip_jxl:
+                skip, detail = should_auto_skip(self.runner, src, info, self._get_libraw_caps())
+                if skip:
+                    emit("auto-skip", src=rel, compression=info.compression, detail=detail)
+                    return self._passthrough(key, src, rel, info, detail)
         return self._convert(key, src, rel, info)
 
     def _content_key(self, src: Path) -> str:
@@ -226,6 +239,8 @@ class Pipeline:
                 embed_raw=self.cfg.embed_raw,
                 max_ratio=self.cfg.max_output_ratio,
                 timeout=self.cfg.convert_timeout,
+                verify_raw_checksum=self.cfg.verify_raw_checksum,
+                auto_skip_jxl=False,
                 on_rung_failed=lambda r: emit("rung-failed", src=rel, rung=r.rung,
                                               detail=r.detail, secs=round(r.secs, 2)),
             )

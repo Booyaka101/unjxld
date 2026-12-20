@@ -5,11 +5,13 @@ from __future__ import annotations
 import pytest
 
 import tiffbuild as tb
-from fakes import MISSING, READABLE, UNSUPPORTED, FakeRunner, completed
+from fakes import DEFAULT_RAW_CHECKSUM, MISSING, READABLE, UNSUPPORTED, FakeRunner, completed
 from unjxld.dngprobe import probe
 from unjxld.verify import (
     MIN_TIFF_DENSITY,
+    RawChecksum,
     RawIdentify,
+    raw_checksum,
     raw_identify,
     verify_dng,
     verify_tiff,
@@ -199,3 +201,63 @@ def test_a_non_tiff_fails_without_raising(tmp_path):
     verdict = verify_tiff(tmp_path / "out.tif", source, max_ratio=1e9)
     assert not verdict.ok
     assert "not a readable TIFF" in verdict.summary
+
+
+def test_raw_checksum_parses_hex_digest():
+    got = RawChecksum.parse(completed(f"  {DEFAULT_RAW_CHECKSUM.upper()}  \n", argv=["dnglab", "analyze"]))
+    assert got.ok
+    assert got.digest == DEFAULT_RAW_CHECKSUM
+
+
+def test_raw_checksum_rejects_non_hex_or_error():
+    assert not RawChecksum.parse(completed("not a digest\n", argv=["dnglab", "analyze"])).ok
+    assert not RawChecksum.parse(completed(DEFAULT_RAW_CHECKSUM, returncode=1, argv=["dnglab", "analyze"])).ok
+
+
+def test_raw_checksum_missing_tool_is_reported_not_raised(tmp_path):
+    got = raw_checksum(FakeRunner("", missing=True), tmp_path / "a.dng")
+    assert not got.ok
+    assert "not installed" in got.message
+
+
+def test_raw_checksum_mismatch_closes_dimension_tolerance_loophole(tmp_path):
+    """Even within the 10% dimension window, any raw-plane mismatch must fail the gate."""
+    source = source_info(tmp_path)
+    out = write_output(tmp_path, "out.dng", tb.dng(primary=tb.raw_ifd(width=8144, height=6104, compression=7)))
+    runner = FakeRunner(
+        READABLE,
+        raw_checksums={
+            "in.dng": DEFAULT_RAW_CHECKSUM,
+            "out.dng": "00000000000000000000000000000000",
+        },
+    )
+    verdict = verify_dng(runner, out, source, max_ratio=6)
+    assert not verdict.ok
+    assert any("raw-checksum: mismatch" in f for f in verdict.failures)
+    assert verdict.checks["raw-checksum"].startswith("mismatch")
+
+
+def test_raw_checksum_unverifiable_source_or_output_fails_closed(tmp_path):
+    source = source_info(tmp_path)
+    out = write_output(tmp_path, "out.dng", tb.dng(primary=tb.raw_ifd(compression=7)))
+
+    verdict_src = verify_dng(FakeRunner(READABLE, raw_checksums=None), out, source, max_ratio=6)
+    assert not verdict_src.ok
+    assert any("cannot verify source" in f for f in verdict_src.failures)
+
+    verdict_out = verify_dng(
+        FakeRunner(READABLE, raw_checksums={"in.dng": DEFAULT_RAW_CHECKSUM}),
+        out, source, max_ratio=6,
+    )
+    assert not verdict_out.ok
+    assert any("cannot verify output" in f for f in verdict_out.failures)
+
+
+def test_raw_checksum_can_be_explicitly_relaxed(tmp_path):
+    source = source_info(tmp_path)
+    out = write_output(tmp_path, "out.dng", tb.dng(primary=tb.raw_ifd(compression=7)))
+    runner = FakeRunner(READABLE, raw_checksums=None)
+    verdict = verify_dng(runner, out, source, max_ratio=6, verify_raw_checksum=False)
+    assert verdict.ok, verdict.failures
+    assert verdict.checks["raw-checksum"] == "relaxed"
+    assert not any(c[0] == "dnglab" for c in runner.calls)
