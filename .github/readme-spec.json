@@ -2,7 +2,7 @@
   "title": "unjxld",
   "repo_slug": "unjxld",
   "category": "SELF-HOSTED / RAW",
-  "meta_right": "v0.2.0 · DOCKER / PYTHON · MIT",
+  "meta_right": "v0.2.0 · DOCKER / PYTHON · AGPL-3.0",
   "tagline": "Sidecar container turning JPEG-XL DNG 1.7 files into lossless DNGs for LibRaw, Immich, and PhotoPrism.",
   "schematic": "media",
   "status": "ok",
