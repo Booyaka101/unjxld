@@ -1,0 +1,66 @@
+{
+  "title": "unjxld",
+  "repo_slug": "unjxld",
+  "category": "SELF-HOSTED / RAW",
+  "meta_right": "v0.2.0 · DOCKER / PYTHON · MIT",
+  "tagline": "Sidecar container turning JPEG-XL DNG 1.7 files into lossless DNGs for LibRaw, Immich, and PhotoPrism.",
+  "schematic": "media",
+  "status": "ok",
+  "metrics": [
+    ["RELEASE", "v0.2.0"],
+    ["ENGINE", "DNGLab 0.8.0"],
+    ["VERIFY", "Checksum + LibRaw"],
+    ["PLATFORMS", "amd64 / arm64"]
+  ],
+  "buttons": [
+    {"label": "QUICK START", "primary": true},
+    {"label": "COMPAT MATRIX"},
+    {"label": "RELEASE v0.2.0"}
+  ],
+  "pipeline": [
+    {
+      "title": "Scan & Gate",
+      "lines": ["recursive *.dng watch", "size/mtime stability"]
+    },
+    {
+      "title": "Header Probe",
+      "lines": ["IFD0 & SubIFDs only", "skip readable DNGs"]
+    },
+    {
+      "title": "Convert Ladder",
+      "lines": ["lossless JPEG-92", "then uncompressed"],
+      "accent": true
+    },
+    {
+      "title": "Verify Gate",
+      "lines": ["raw-checksum match", "LibRaw raw-identify"]
+    },
+    {
+      "title": "Atomic Publish",
+      "lines": ["os.replace to outbox", "sqlite content ledger"]
+    }
+  ],
+  "telemetry_chart": {
+    "subtitle": "SIZE RATIO / DNGLAB 0.8.0",
+    "rows": [
+      {"label": "S24 Ultra JXL (lossless)", "pct": 0.24, "value": "1.09x (7.28s)", "tone": "forest"},
+      {"label": "S24 Small JXL (lossless)", "pct": 0.25, "value": "1.12x (2.02s)", "tone": "forest"},
+      {"label": "S23 Ultra DNG (lossless)", "pct": 0.15, "value": "0.68x (0.87s)", "tone": "neutral"},
+      {"label": "S24 Ultra JXL (uncomp.)", "pct": 1.0, "value": "4.49x (8.83s)", "tone": "accent"}
+    ]
+  },
+  "demo": {
+    "title": "unjxld · bash",
+    "lines": [
+      {"kind": "cmd", "text": "docker exec unjxld python3 -m unjxld.matrix probe /inbox/2025/10/photo.dng"},
+      {"kind": "accent", "text": "compression=52546 dngversion=1.7.0.0 8152x6112 bits=14 libraw=Unsupported file format"},
+      {"kind": "cmd", "text": "dnglab analyze --raw-checksum 20251005_142222.dng"},
+      {"kind": "out", "text": "8dc36b7ad5a7599cd35d2132b709f660"},
+      {"kind": "cmd", "text": "dnglab analyze --raw-checksum converted.dng"},
+      {"kind": "ok", "text": "8dc36b7ad5a7599cd35d2132b709f660  (exact raw-plane match)"}
+    ]
+  },
+  "telemetry": {
+    "github_release": true
+  }
+}

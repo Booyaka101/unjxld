@@ -1,34 +1,44 @@
-# unjxld
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg" />
+  <img alt="unjxld: Sidecar container turning JPEG-XL DNG 1.7 files into lossless DNGs for LibRaw, Immich, and PhotoPrism." src=".github/assets/banner-light.svg" width="100%" />
+</picture>
 
-Samsung's Expert RAW app, and Adobe's "enhanced" DNGs, write DNG 1.7 with the raw plane
-compressed as JPEG XL. Immich, PhotoPrism, darktable and anything else built on LibRaw
-cannot open those files. They show up as broken thumbnails or get skipped entirely.
+<p align="center">
+  <a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-1-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-1-light.svg" /><img alt="Quick start" src=".github/assets/btn-1-light.svg" height="34" /></picture></a>&nbsp;&nbsp;
+  <a href="#compatibility"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-2-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-2-light.svg" /><img alt="Compatibility matrix" src=".github/assets/btn-2-light.svg" height="34" /></picture></a>&nbsp;&nbsp;
+  <a href="https://github.com/Booyaka101/unjxld/releases/tag/v0.2.0"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg" /><img alt="Release v0.2.0" src=".github/assets/btn-3-light.svg" height="34" /></picture></a>
+</p>
 
-unjxld is a sidecar container that watches a folder, finds the DNGs nobody can read,
-rewrites the raw plane as lossless JPEG-92 or uncompressed, checks the result with LibRaw
-before publishing it, and leaves your originals alone.
+<p align="center">
+  <a href="https://github.com/Booyaka101/unjxld/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/unjxld/ci.yml?branch=main&amp;style=flat-square&amp;label=ci&amp;labelColor=181816&amp;color=1f6f4a" /></a>
+  <a href="https://github.com/Booyaka101/unjxld/actions/workflows/matrix.yml"><img alt="Compat Matrix" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/unjxld/matrix.yml?branch=main&amp;style=flat-square&amp;label=matrix&amp;labelColor=181816&amp;color=1f6f4a" /></a>
+  <a href="https://github.com/Booyaka101/unjxld/releases/tag/v0.2.0"><img alt="Release" src="https://img.shields.io/github/v/release/Booyaka101/unjxld?style=flat-square&amp;labelColor=181816&amp;color=c24d2c" /></a>
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-5c5a54?style=flat-square&amp;labelColor=181816" /></a>
+  <img alt="Platforms amd64 and arm64" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-5c5a54?style=flat-square&amp;labelColor=181816" />
+</p>
 
-It does not touch your photo server. No API token, no database, no plugin. It writes
-ordinary files into an ordinary folder and your photo server indexes them the way it
-indexes everything else.
+<p align="center">
+  <a href="#quick-start">Quick start</a>&nbsp;&middot;&nbsp;<a href="#pipeline">Pipeline</a>&nbsp;&middot;&nbsp;<a href="#telemetry">Telemetry</a>&nbsp;&middot;&nbsp;<a href="#compatibility">Compatibility</a>&nbsp;&middot;&nbsp;<a href="#reference">Reference</a>
+</p>
 
-## The conversion is lossless
+Samsung's Expert RAW app, and Adobe's "enhanced" DNGs, write DNG 1.7 with the raw plane compressed as JPEG XL. Immich, PhotoPrism, darktable and anything else built on LibRaw cannot open those files. They show up as broken thumbnails or get skipped entirely.
 
-The pixel work is done by [DNGLab](https://github.com/dnglab/dnglab), a pure-Rust raw
-converter by Daniel Vogelbacher. unjxld is scheduling, verification and bookkeeping around
-it. DNGLab does the hard part.
+unjxld is a sidecar container that watches a folder, finds the DNGs nobody can read, rewrites the raw plane as lossless JPEG-92 or uncompressed, checks the result with LibRaw before publishing it, and leaves your originals alone. It does not touch your photo server. No API token, no database, no plugin: it writes ordinary files into an ordinary folder and your photo server indexes them the way it indexes everything else.
 
-Proven with DNGLab's own checksum over the decoded raw plane:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/demo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/demo-light.svg" />
+  <img alt="unjxld probe and raw-checksum verification replay" src=".github/assets/demo-light.svg" width="100%" />
+</picture>
 
-```
-$ dnglab analyze --raw-checksum 20251005_142222.dng      # JPEG-XL input
-8dc36b7ad5a7599cd35d2132b709f660
-$ dnglab analyze --raw-checksum converted.dng            # lossless output
-8dc36b7ad5a7599cd35d2132b709f660
-```
+<br />
 
-Same bits. The file gets bigger because JPEG XL compresses better than JPEG-92, not because
-anything was thrown away.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
 
 ## Quick start
 
@@ -39,18 +49,43 @@ docker run -d --name unjxld \
   -v /srv/photos/quarantine:/quarantine \
   -v unjxld-state:/state \
   -p 9109:9109 \
-  ghcr.io/booyaka101/unjxld:0.1.0
+  ghcr.io/booyaka101/unjxld:0.2.0
 ```
 
-Drop a DNG into `/srv/photos/incoming`. Within a scan interval it appears in
-`/srv/photos/library/unjxld`, readable. Point your photo server at that second folder.
+Drop a DNG into `/srv/photos/incoming`. Within a scan interval it appears in `/srv/photos/library/unjxld`, readable. Point your photo server at that second folder.
 
-`docker-compose.example.yml` has the same thing with every setting spelled out, plus the
-exact steps for an Immich external library.
+`docker-compose.example.yml` has the same thing with every setting spelled out, plus the exact steps for an Immich external library.
 
-## What it does with a file
+### The conversion is lossless
 
+The pixel work is done by [DNGLab](https://github.com/dnglab/dnglab), a pure-Rust raw converter by Daniel Vogelbacher. unjxld is scheduling, verification and bookkeeping around it. DNGLab does the hard part.
+
+Proven with DNGLab's own checksum over the decoded raw plane:
+
+```text
+$ dnglab analyze --raw-checksum 20251005_142222.dng      # JPEG-XL input
+8dc36b7ad5a7599cd35d2132b709f660
+$ dnglab analyze --raw-checksum converted.dng            # lossless output
+8dc36b7ad5a7599cd35d2132b709f660
 ```
+
+Same bits. The file gets bigger because JPEG XL compresses better than JPEG-92, not because anything was thrown away.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
+
+## Pipeline
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/pipeline-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/pipeline-light.svg" />
+  <img alt="unjxld 5-stage conversion pipeline" src=".github/assets/pipeline-light.svg" width="100%" />
+</picture>
+
+```text
 scan  ->  seen before?  ->  yes: skip, or copy the earlier result to the new path
              |
              no
@@ -80,38 +115,50 @@ The ladder is tried in order and the first rung whose output passes verification
 
 1. `dnglab convert -c lossless`. JPEG-92 lossless, the normal outcome.
 2. `dnglab convert -c uncompressed`. Bigger, but decodes with no entropy coder at all.
-3. `dnglab process-raw`. A demosaiced 16-bit TIFF beside a copy of the original. A salvage
-   path, not a raw file. Rarely used and it has to pass a blank-frame check first.
+3. `dnglab process-raw`. A demosaiced 16-bit TIFF beside a copy of the original. A salvage path, not a raw file. Rarely used and it has to pass a blank-frame check first.
 4. Quarantine, with a `.unjxld.txt` note saying what failed.
 
-Nothing is ever published half-written: every rung converts into a temp directory on the
-outbox filesystem and the publish step is a single `os.replace`.
+Nothing is ever published half-written: every rung converts into a temp directory on the outbox filesystem and the publish step is a single `os.replace`.
 
-## Verification
+### Verification
 
 A converted file only reaches the outbox if all five of these hold.
 
 - The primary raw IFD's Compression is now 1 or 7, so a LibRaw build can decode it.
 - ColorMatrix1, AsShotNeutral, UniqueCameraModel and DateTimeOriginal are still there.
 - Dimensions match the input, allowing up to 10% for DNGLab's default `--crop best`.
-- `dnglab analyze --raw-checksum` produces the exact same decoded raw-plane checksum on
-  source and output (closing the 10% dimension window against silent raw-pixel loss unless
-  explicitly relaxed via `UNJXLD_VERIFY_RAW_CHECKSUM=false`).
-- `raw-identify` reports an unpacker and a raw size, and the output is no more than
-  `UNJXLD_MAX_OUTPUT_RATIO` times the input.
+- `dnglab analyze --raw-checksum` produces the exact same decoded raw-plane checksum on source and output (closing the 10% dimension window against silent raw-pixel loss unless explicitly relaxed via `UNJXLD_VERIFY_RAW_CHECKSUM=false`).
+- `raw-identify` reports an unpacker and a raw size, and the output is no more than `UNJXLD_MAX_OUTPUT_RATIO` times the input.
 
-When the runtime LibRaw is 0.22 or newer compiled with `USE_DNGSDK` and `raw-identify`
-decodes a JPEG-XL DNG directly, `UNJXLD_AUTO_SKIP_JXL=true` (with
-`UNJXLD_ONLY_UNREADABLE=true`) copies the file through unchanged instead of converting it.
+When the runtime LibRaw is 0.22 or newer compiled with `USE_DNGSDK` and `raw-identify` decodes a JPEG-XL DNG directly, `UNJXLD_AUTO_SKIP_JXL=true` (with `UNJXLD_ONLY_UNREADABLE=true`) copies the file through unchanged instead of converting it.
 
-Debian bookworm's `raw-identify` (libraw-bin 0.20.2) exits 0 no matter what. It exits 0 on a decode failure, on a file of
-random bytes, and on a path that does not exist. unjxld parses its output instead of
-trusting the exit code.
+Debian bookworm's `raw-identify` (libraw-bin 0.20.2) exits 0 no matter what. It exits 0 on a decode failure, on a file of random bytes, and on a path that does not exist. unjxld parses its output instead of trusting the exit code.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
+
+## Telemetry
+
+Measured output-to-input size ratios and conversion times from `compat-matrix.json` using DNGLab 0.8.0:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/metrics-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/metrics-light.svg" />
+  <img alt="Measured size ratios and timings for DNGLab 0.8.0" src=".github/assets/metrics-light.svg" width="100%" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
 
 ## Compatibility
 
-Measured, not asserted. `python -m unjxld.matrix run` runs every fetched fixture through
-the whole ladder and rewrites the table below from what it actually observed.
+Measured, not asserted. `python -m unjxld.matrix run` runs every fetched fixture through the whole ladder and rewrites the table below from what it actually observed.
 
 <!-- compat-matrix:start -->
 | Fixture | Camera | DNG | Compression | Pixels | LibRaw reads it as-is | Ladder result |
@@ -125,11 +172,18 @@ The ladder column is what conversion produces. With the default `UNJXLD_ONLY_UNR
 Measured by `python -m unjxld.matrix` with dnglab 0.8.0 and Debian libraw-bin, unjxld 0.2.0.
 <!-- compat-matrix:end -->
 
-## Configuration
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/divider-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset=".github/assets/divider-light.svg" />
+  <img alt="" src=".github/assets/divider-light.svg" width="100%" />
+</picture>
 
-Everything is an environment variable. There are no command-line flags. A TOML file at
-`/config/unjxld.toml` (override with `UNJXLD_CONFIG`) can set the same keys in lower case;
-the environment wins over the file.
+## Reference
+
+<details>
+<summary><strong>Configuration (environment variables and TOML)</strong></summary>
+
+Everything is an environment variable. There are no command-line flags. A TOML file at `/config/unjxld.toml` (override with `UNJXLD_CONFIG`) can set the same keys in lower case; the environment wins over the file.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -158,10 +212,12 @@ the environment wins over the file.
 | `UNJXLD_ONCE` | `false` | Run one scan and exit. Useful for a cron-driven setup or a one-off backfill. |
 | `UNJXLD_CONFIG` | `/config/unjxld.toml` | Where to look for the optional TOML file. |
 
-## Metrics
+</details>
 
-`http://host:9109/metrics` in Prometheus text format, `http://host:9109/healthz` returning
-`ok`.
+<details>
+<summary><strong>Prometheus metrics and health endpoint</strong></summary>
+
+`http://host:9109/metrics` in Prometheus text format, `http://host:9109/healthz` returning `ok`.
 
 | Metric | Type | What it counts |
 |---|---|---|
@@ -184,97 +240,68 @@ the environment wins over the file.
 | `unjxld_up` | gauge | 1 while the scan loop is running, 0 after a clean shutdown. |
 | `unjxld_build_info{version,dnglab_version}` | gauge | Always 1. The labels are the point. |
 
-## Behaviour you will run into
+</details>
 
-**A file is still uploading.** The stability gate samples size and mtime and refuses to
-touch anything that is still moving. It gets retried next scan.
+<details>
+<summary><strong>Behaviour you will run into</strong></summary>
 
-**The same photo appears at a second path.** The ledger is keyed by content (size plus a
-sha256 of the first and last MiB), so the second copy is a cheap file copy rather than
-another conversion.
+**A file is still uploading.** The stability gate samples size and mtime and refuses to touch anything that is still moving. It gets retried next scan.
 
-**A photo is deleted from the inbox.** Its ledger row stays, so the same content reappearing
-anywhere is still recognised as done, but the path lookup row is dropped at the end of the
-next complete scan rather than accumulating for the life of the volume.
+**The same photo appears at a second path.** The ledger is keyed by content (size plus a sha256 of the first and last MiB), so the second copy is a cheap file copy rather than another conversion.
 
-**A zero-byte file.** Treated as still arriving, not as a failure. It is never quarantined
-for being empty.
+**A photo is deleted from the inbox.** Its ledger row stays, so the same content reappearing anywhere is still recognised as done, but the path lookup row is dropped at the end of the next complete scan rather than accumulating for the life of the volume.
+
+**A zero-byte file.** Treated as still arriving, not as a failure. It is never quarantined for being empty.
 
 **A JPEG named `.dng`.** Quarantined, with the reason in the note beside it.
 
-**A file that was quarantined by an older DNGLab.** The quarantine verdict is stored with
-the DNGLab version that produced it, so the same content gets another go after an upgrade
-rather than being skipped forever. `UNJXLD_RETRY_QUARANTINED=true` forces that without an
-upgrade. Both only apply to files that are in the inbox: quarantining moves the original
-out, so unless the inbox is read-only you have to put it back. Nothing walks the quarantine
-folder on its own.
+**A file that was quarantined by an older DNGLab.** The quarantine verdict is stored with the DNGLab version that produced it, so the same content gets another go after an upgrade rather than being skipped forever. `UNJXLD_RETRY_QUARANTINED=true` forces that without an upgrade. Both only apply to files that are in the inbox: quarantining moves the original out, so unless the inbox is read-only you have to put it back. Nothing walks the quarantine folder on its own.
 
-**Inbox and outbox are the same directory.** Refused at startup with exit code 1. So is any
-two of inbox, outbox, quarantine, state and the originals directory pointing at the same
-place, and so is any of them nested inside the inbox.
+**Inbox and outbox are the same directory.** Refused at startup with exit code 1. So is any two of inbox, outbox, quarantine, state and the originals directory pointing at the same place, and so is any of them nested inside the inbox.
 
-**A read-only inbox with `UNJXLD_ORIGINALS=move`.** Logged as `config-degraded` and
-downgraded to `keep` rather than failing every file.
+**A read-only inbox with `UNJXLD_ORIGINALS=move`.** Logged as `config-degraded` and downgraded to `keep` rather than failing every file.
 
-**The disk fills mid-convert.** The temp file is removed, the file is quarantined and the
-daemon keeps running.
+**The disk fills mid-convert.** The temp file is removed, the file is quarantined and the daemon keeps running.
 
-**SIGTERM mid-convert.** The DNGLab child is killed (its whole process group, on Linux),
-the temp directory is removed, and the process exits 0. Nothing half-written is left in the
-outbox.
+**SIGTERM mid-convert.** The DNGLab child is killed (its whole process group, on Linux), the temp directory is removed, and the process exits 0. Nothing half-written is left in the outbox.
 
-**SIGKILL, an OOM kill or a power cut mid-convert.** There is no chance to clean up, so a
-part-written file is left in `outbox/.unjxld-tmp/`. The next start sweeps that folder and
-logs a `swept` event with the bytes reclaimed. Nothing outside `.unjxld-tmp` is touched,
-and the leading dot keeps photo servers from indexing it in the meantime.
+**SIGKILL, an OOM kill or a power cut mid-convert.** There is no chance to clean up, so a part-written file is left in `outbox/.unjxld-tmp/`. The next start sweeps that folder and logs a `swept` event with the bytes reclaimed. Nothing outside `.unjxld-tmp` is touched, and the leading dot keeps photo servers from indexing it in the meantime.
 
-**Something unexpected goes wrong on one file.** It is counted in `unjxld_failed_total`,
-logged as an `error` event with the exception type, and the scan moves on to the next file.
-A single bad file cannot take the sidecar down, and neither can a state volume that has
-filled up: the ledger write fails, the file is retried on the next pass.
+**Something unexpected goes wrong on one file.** It is counted in `unjxld_failed_total`, logged as an `error` event with the exception type, and the scan moves on to the next file. A single bad file cannot take the sidecar down, and neither can a state volume that has filled up: the ledger write fails, the file is retried on the next pass.
 
-**CJK and emoji filenames.** Handled. The image sets `LANG=C.UTF-8` so Python's filesystem
-encoding is UTF-8.
+**CJK and emoji filenames.** Handled. The image sets `LANG=C.UTF-8` so Python's filesystem encoding is UTF-8.
 
-**An XMP sidecar next to the DNG.** Copied along with the photo, keeping its own naming
-convention: `photo.dng.xmp` stays `photo.dng.xmp` and `photo.xmp` stays `photo.xmp`, because
-darktable and Lightroom each only look for their own form.
+**An XMP sidecar next to the DNG.** Copied along with the photo, keeping its own naming convention: `photo.dng.xmp` stays `photo.dng.xmp` and `photo.xmp` stays `photo.xmp`, because darktable and Lightroom each only look for their own form.
 
-**Two copies of the daemon on one state volume.** The second one exits 1 saying which lock
-file is held. Give each instance its own `UNJXLD_STATE` if you want to run several. On a
-filesystem with no working `flock`, typically an old NFS mount, it logs `lock-unavailable`
-and runs anyway.
+**Two copies of the daemon on one state volume.** The second one exits 1 saying which lock file is held. Give each instance its own `UNJXLD_STATE` if you want to run several. On a filesystem with no working `flock`, typically an old NFS mount, it logs `lock-unavailable` and runs anyway.
 
 **Symlinks.** Not followed, in either direction.
 
-**Dotted filenames.** Skipped, files as well as directories. macOS writing to an SMB share
-leaves a 4 KB AppleDouble `._photo.dng` beside every real one, and quarantining those would
-bury the failures that matter.
+**Dotted filenames.** Skipped, files as well as directories. macOS writing to an SMB share leaves a 4 KB AppleDouble `._photo.dng` beside every real one, and quarantining those would bury the failures that matter.
 
-## Working out why a file did not convert
+</details>
 
-Ask the probe what unjxld sees. It reads headers only, so it is safe on a file that is
-still uploading:
+<details>
+<summary><strong>Working out why a file did not convert</strong></summary>
 
-```
+Ask the probe what unjxld sees. It reads headers only, so it is safe on a file that is still uploading:
+
+```text
 $ docker exec unjxld python3 -m unjxld.matrix probe /inbox/2025/10/photo.dng /inbox/ordinary.dng
 /inbox/2025/10/photo.dng: compression=52546 dngversion=1.7.0.0 make=samsung model='Galaxy S24 Ultra' 8152x6112 bits=14 libraw=Unsupported file format or not RAW file
 /inbox/ordinary.dng: compression=7 dngversion=1.6.0.0 make=samsung model='Galaxy S23 Ultra' 3648x2736 bits=12 libraw=raw-identify ok 3648x2736
 ```
 
-`compression=52546` is a JPEG-XL DNG and is what unjxld converts. Compression 7 or 1 with a
-`libraw=` line that names an unpacker is a file LibRaw already reads, so with the default
-`UNJXLD_ONLY_UNREADABLE=true` it is copied through rather than converted.
+`compression=52546` is a JPEG-XL DNG and is what unjxld converts. Compression 7 or 1 with a `libraw=` line that names an unpacker is a file LibRaw already reads, so with the default `UNJXLD_ONLY_UNREADABLE=true` it is copied through rather than converted.
 
-A file that reached quarantine has a `.unjxld.txt` note beside it with the failure from the
-last rung. `UNJXLD_LOG=text` makes the running log easier to read than the JSON default.
+A file that reached quarantine has a `.unjxld.txt` note beside it with the failure from the last rung. `UNJXLD_LOG=text` makes the running log easier to read than the JSON default.
 
-The image has no `USER`, so a plain `docker run` is root and can write into a bind mount
-owned by anyone. `docker-compose.example.yml` pins `user: "1000:1000"` instead; change that
-to whichever uid owns your library, and make sure it can write the outbox, quarantine and
-state volumes or unjxld refuses to start and says which path it could not write.
+The image has no `USER`, so a plain `docker run` is root and can write into a bind mount owned by anyone. `docker-compose.example.yml` pins `user: "1000:1000"` instead; change that to whichever uid owns your library, and make sure it can write the outbox, quarantine and state volumes or unjxld refuses to start and says which path it could not write.
 
-## Running the tests
+</details>
+
+<details>
+<summary><strong>Running the tests and building</strong></summary>
 
 The unit tests need nothing but Python 3.11:
 
@@ -290,28 +317,22 @@ docker build --target test -t unjxld:test .
 docker run --rm -v "$PWD:/src" -w /src unjxld:test python3 -m pytest
 ```
 
-Fixtures are downloaded, never committed and never baked into the image. The pixls.us file
-is CC0. The ExpertRAW mirror samples are not redistributable, which is why they stay a
-download.
+Fixtures are downloaded, never committed and never baked into the image. The pixls.us file is CC0. The ExpertRAW mirror samples are not redistributable, which is why they stay a download.
 
-## Building
+Building the multi-arch image:
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 -t unjxld:0.1.0 .
+docker buildx build --platform linux/amd64,linux/arm64 -t unjxld:0.2.0 .
 ```
 
-The DNGLab .deb is pulled from its GitHub release and checked against a sha256 pinned in
-the Dockerfile, one per architecture. A changed upstream artifact fails the build rather
-than shipping quietly.
+The DNGLab .deb is pulled from its GitHub release and checked against a sha256 pinned in the Dockerfile, one per architecture. A changed upstream artifact fails the build rather than shipping quietly.
+
+</details>
 
 ## Credits and licence
 
-unjxld is MIT. See `LICENSE`.
+unjxld is MIT. See [LICENSE](LICENSE).
 
-The conversion is [DNGLab](https://github.com/dnglab/dnglab) by Daniel Vogelbacher,
-LGPL-2.1, redistributed unmodified as its official `.deb`; its copyright file is at
-`/usr/share/doc/dnglab/copyright` in the image. JPEG XL decoding inside DNGLab is
-[jxl-oxide](https://github.com/tirr-c/jxl-oxide). Verification uses
-[LibRaw](https://www.libraw.org/) via Debian's `libraw-bin`.
+The conversion is [DNGLab](https://github.com/dnglab/dnglab) by Daniel Vogelbacher, LGPL-2.1, redistributed unmodified as its official `.deb`; its copyright file is at `/usr/share/doc/dnglab/copyright` in the image. JPEG XL decoding inside DNGLab is [jxl-oxide](https://github.com/tirr-c/jxl-oxide). Verification uses [LibRaw](https://www.libraw.org/) via Debian's `libraw-bin`.
 
 If unjxld is useful to you, the project that deserves the star is DNGLab.
