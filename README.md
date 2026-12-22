@@ -14,7 +14,7 @@
   <a href="https://github.com/Booyaka101/unjxld/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/unjxld/ci.yml?branch=main&amp;style=flat-square&amp;label=ci&amp;labelColor=181816&amp;color=1f6f4a" /></a>
   <a href="https://github.com/Booyaka101/unjxld/actions/workflows/matrix.yml"><img alt="Compat Matrix" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/unjxld/matrix.yml?branch=main&amp;style=flat-square&amp;label=matrix&amp;labelColor=181816&amp;color=1f6f4a" /></a>
   <a href="https://github.com/Booyaka101/unjxld/releases/tag/v0.2.0"><img alt="Release" src="https://img.shields.io/github/v/release/Booyaka101/unjxld?style=flat-square&amp;labelColor=181816&amp;color=c24d2c" /></a>
-  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-5c5a54?style=flat-square&amp;labelColor=181816" /></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-5c5a54?style=flat-square&amp;labelColor=181816" /></a>
   <img alt="Platforms amd64 and arm64" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-5c5a54?style=flat-square&amp;labelColor=181816" />
 </p>
 
@@ -331,7 +331,13 @@ The DNGLab .deb is pulled from its GitHub release and checked against a sha256 p
 
 ## Credits and licence
 
-unjxld is MIT. See [LICENSE](LICENSE).
+Dual-licensed under GNU AGPL-3.0-or-later ([LICENSE](LICENSE)) and a Commercial License.
+
+Copyright (c) 2026 Christo Bosch (Booyaka101).
+
+Previously published MIT releases remain available under MIT. Changes on `main` and future releases are licensed under AGPL-3.0-or-later unless covered by a commercial license.
+
+For commercial licensing inquiries, contact `cbosch101@gmail.com`.
 
 The conversion is [DNGLab](https://github.com/dnglab/dnglab) by Daniel Vogelbacher, LGPL-2.1, redistributed unmodified as its official `.deb`; its copyright file is at `/usr/share/doc/dnglab/copyright` in the image. JPEG XL decoding inside DNGLab is [jxl-oxide](https://github.com/tirr-c/jxl-oxide). Verification uses [LibRaw](https://www.libraw.org/) via Debian's `libraw-bin`.
 
