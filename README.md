@@ -329,6 +329,10 @@ The DNGLab .deb is pulled from its GitHub release and checked against a sha256 p
 
 </details>
 
+## Support
+
+If unjxld saves you time, you can support ongoing maintenance on [GitHub Sponsors](https://github.com/sponsors/Booyaka101).
+
 ## Credits and licence
 
 Dual-licensed under GNU AGPL-3.0-or-later ([LICENSE](LICENSE)) and a Commercial License.
