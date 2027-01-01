@@ -68,3 +68,10 @@ def test_a_quoted_dnglab_version_cannot_break_the_line():
 def test_whole_numbers_render_without_a_decimal_point(metrics):
     metrics.inc("unjxld_bytes_in_total", 66671237)
     assert series(metrics.render())["unjxld_bytes_in_total"] == "66671237"
+
+
+def test_passthrough_help_mentions_auto_skipped_jxl(metrics):
+    body = metrics.render()
+    help_line = next(line for line in body.splitlines() if line.startswith("# HELP unjxld_passthrough_total "))
+    assert "JPEG-XL" in help_line
+    assert "auto-skipped" in help_line

@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import JXL_COMPRESSION, __version__
-from .convert import PROCESS_RAW, dnglab_version, ladder_for, run_rung
+from .convert import PROCESS_RAW, cache_source_checksum, dnglab_version, ladder_for, run_rung
 from .dngprobe import ProbeError, probe
 from .runner import Runner
 from .verify import raw_identify
@@ -86,12 +86,14 @@ def measure(path: Path, runner: Runner) -> FixtureRow:
     row.needs_unjxld = info.compression == JXL_COMPRESSION or not identified.readable
 
     workroot = Path(tempfile.mkdtemp(prefix="unjxld-matrix-"))
+    get_source_checksum = cache_source_checksum(runner, path)
     try:
         for rung in ladder_for("auto"):
             workdir = workroot / rung
             workdir.mkdir()
             result = run_rung(runner, rung, path, info, workdir, embed_raw=False,
-                              max_ratio=MAX_RATIO, timeout=RUNG_TIMEOUT)
+                              max_ratio=MAX_RATIO, timeout=RUNG_TIMEOUT,
+                              source_checksum_getter=get_source_checksum)
             out_bytes = result.output.stat().st_size if result.output else None
             row.rungs.append(RungRow(
                 rung=rung,

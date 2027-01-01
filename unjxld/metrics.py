@@ -10,7 +10,7 @@ from . import __version__
 _COUNTERS = {
     "unjxld_scanned_total": "Files examined by the scan loop.",
     "unjxld_converted_total": "Files converted and published to the outbox.",
-    "unjxld_passthrough_total": "Readable non-JPEG-XL files copied through unchanged.",
+    "unjxld_passthrough_total": "Readable files (including auto-skipped JPEG-XL DNGs) copied through unchanged.",
     "unjxld_reused_total": "Files published by copying an earlier conversion of the same content.",
     "unjxld_skipped_total": "Files the ledger had already settled.",
     "unjxld_quarantined_total": "Files moved to quarantine after every rung failed.",

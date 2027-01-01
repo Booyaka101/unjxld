@@ -185,3 +185,28 @@ def test_the_state_directory_must_be_its_own(tmp_path):
 def test_the_state_directory_may_not_live_in_the_inbox(tmp_path):
     with pytest.raises(ConfigError, match="inside UNJXLD_INBOX"):
         load(roles(tmp_path, UNJXLD_STATE=str(tmp_path / "inbox" / "state")))
+
+
+def test_symlink_outbox_inside_inbox_is_refused(tmp_path):
+    inbox = tmp_path / "inbox"
+    nested = inbox / "converted"
+    nested.mkdir(parents=True)
+    alias = tmp_path / "outbox-link"
+    try:
+        alias.symlink_to(nested, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    with pytest.raises(ConfigError, match="inside UNJXLD_INBOX"):
+        load(roles(tmp_path, UNJXLD_INBOX=str(inbox), UNJXLD_OUTBOX=str(alias)))
+
+
+def test_norm_uses_realpath_for_symlink_aliases(tmp_path, monkeypatch):
+    inbox = tmp_path / "inbox"
+    nested = inbox / "out"
+    alias = tmp_path / "alias"
+    monkeypatch.setattr(
+        "unjxld.config.os.path.realpath",
+        lambda p: str(nested) if p.endswith("alias") else p,
+    )
+    with pytest.raises(ConfigError, match="inside UNJXLD_INBOX"):
+        load(roles(tmp_path, UNJXLD_INBOX=str(inbox), UNJXLD_OUTBOX=str(alias)))

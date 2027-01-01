@@ -210,8 +210,55 @@ def test_utf8_filename(tmp_path):
 
 def test_parse_libraw_version_extracts_tuple():
     assert parse_libraw_version("0.22.0-Release") == ((0, 22, 0), "0.22.0")
+    assert parse_libraw_version("0.22.0") == ((0, 22, 0), "0.22.0")
     assert parse_libraw_version("LibRaw 0.20.2") == ((0, 20, 2), "0.20.2")
+    assert parse_libraw_version("raw-identify - LibRaw 0.22.1") == ((0, 22, 1), "0.22.1")
     assert parse_libraw_version("no version here") == (None, None)
+    assert parse_libraw_version("usage: raw-identify 1.2") == (None, None)
+    assert parse_libraw_version("Error 0.25 occurred") == (None, None)
+    assert parse_libraw_version("see section 22.1 for details") == (None, None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "LibRaw 0.22.0 built without DNGSDK",
+        "LibRaw 0.22.0 no DNGSDK",
+        "LibRaw 0.22.0 DNGSDK: disabled",
+        "LibRaw 0.22.0 DNGSDK=0",
+        "LibRaw 0.22.0 DNGSDK: no",
+        "LibRaw 0.22.0 DNGSDK=off",
+        "LibRaw 0.22.0 DNGSDK: false",
+        "LibRaw 0.22.0 -UUSE_DNGSDK",
+        "LibRaw 0.22.0 -U USE_DNGSDK",
+        "LibRaw 0.22.0 without USE_DNGSDK",
+        "LibRaw 0.22.0 USE_DNGSDK=maybe",
+        "LibRaw 0.22.0 USE_DNGSDK is not enabled",
+        "LibRaw 0.22.0 see DNGSDK docs",
+    ],
+)
+def test_parse_libraw_capabilities_fails_closed_on_negative_or_bare_mentions(text):
+    caps = parse_libraw_capabilities(text)
+    assert caps.use_dngsdk is False
+    assert caps.supports_jxl_dng is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "LibRaw 0.22.0 (DNGSDK: enabled)",
+        "LibRaw 0.22.0 DNGSDK=1",
+        "LibRaw 0.22.0 DNGSDK: yes",
+        "LibRaw 0.22.0 DNGSDK=true",
+        "LibRaw 0.22.0 DNGSDK: on",
+        "LibRaw 0.22.0 LIBRAW_CAPS_DNGSDK",
+        "LibRaw 0.22.0 (USE_DNGSDK)",
+    ],
+)
+def test_parse_libraw_capabilities_accepts_explicit_positive_flags(text):
+    caps = parse_libraw_capabilities(text)
+    assert caps.use_dngsdk is True
+    assert caps.supports_jxl_dng is True
 
 
 def test_parse_libraw_capabilities_requires_022_and_dngsdk():
@@ -251,6 +298,28 @@ def test_probe_libraw_capabilities_via_ctypes_handle():
     assert caps.supports_jxl_dng is True
 
 
+def test_probe_libraw_capabilities_prefers_ctypes_over_cli(monkeypatch):
+    from fakes import FakeRunner
+    from unjxld import dngprobe
+
+    enabled = parse_libraw_capabilities("0.22.0-Release", caps_mask=LIBRAW_CAPS_DNGSDK, source="libraw-ctypes")
+    monkeypatch.setattr(dngprobe, "_probe_libraw_ctypes", lambda lib=None: enabled)
+    version_only_cli = FakeRunner(libraw_version_text="LibRaw 0.22.0")
+    caps = probe_libraw_capabilities(version_only_cli, use_ctypes=True)
+    assert caps.source == "libraw-ctypes"
+    assert caps.use_dngsdk is True
+    assert caps.supports_jxl_dng is True
+    assert version_only_cli.calls == []
+
+    disabled = parse_libraw_capabilities("0.22.0-Release", caps_mask=0, source="libraw-ctypes")
+    monkeypatch.setattr(dngprobe, "_probe_libraw_ctypes", lambda lib=None: disabled)
+    misleading_cli = FakeRunner(libraw_version_text="LibRaw 0.22.0 (USE_DNGSDK)")
+    caps_disabled = probe_libraw_capabilities(misleading_cli, use_ctypes=True)
+    assert caps_disabled.source == "libraw-ctypes"
+    assert caps_disabled.use_dngsdk is False
+    assert caps_disabled.supports_jxl_dng is False
+
+
 def test_probe_libraw_capabilities_via_runner_and_fail_closed():
     from fakes import FakeRunner
 
@@ -260,6 +329,22 @@ def test_probe_libraw_capabilities_via_runner_and_fail_closed():
     )
     assert supported.source == "raw-identify"
     assert supported.supports_jxl_dng is True
+
+    version_only = probe_libraw_capabilities(
+        FakeRunner(libraw_version_text="LibRaw 0.22.0"),
+        use_ctypes=False,
+    )
+    assert version_only.source == "raw-identify"
+    assert version_only.version == (0, 22, 0)
+    assert version_only.use_dngsdk is False
+    assert version_only.supports_jxl_dng is False
+
+    usage_only = probe_libraw_capabilities(
+        FakeRunner(libraw_version_text="Usage: raw-identify [-v] file"),
+        use_ctypes=False,
+    )
+    assert usage_only.source == "unavailable"
+    assert usage_only.supports_jxl_dng is False
 
     unavailable = probe_libraw_capabilities(FakeRunner(missing=True), use_ctypes=False)
     assert unavailable.source == "unavailable"

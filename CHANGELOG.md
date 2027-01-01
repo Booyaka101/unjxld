@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning is
 [semantic](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2027-01-01
+
+### Fixed
+
+- Fail-closed LibRaw 0.22+ capability probe in `unjxld/dngprobe.py`:
+  `probe_libraw_capabilities()` now trusts the injected handle or host `libraw` C ABI
+  (`libraw_version()` / `libraw_capabilities()` and `LIBRAW_CAPS_DNGSDK`) before falling
+  back to `raw-identify -v`, tightens `_DNGSDK_DISABLED_RE` and `_DNGSDK_ENABLED_RE` so
+  negative phrasings (`without DNGSDK`, `no DNGSDK`, `DNGSDK: disabled`, `DNGSDK=0`,
+  `-U USE_DNGSDK`) and bare `DNGSDK` mentions cannot report `use_dngsdk=True`, and
+  requires a `libraw` context or version banner line in `parse_libraw_version()`.
+- Sidecar copying and rung-3 replay in `unjxld/pipeline.py`: copies both `.dng.xmp` and
+  `.xmp` sidecars when present instead of stopping at the first match, keeps `.dng.xmp`
+  attached to the companion `.dng` on rung-3 `process-raw` outputs and replays rather
+  than renaming it to `.tif.xmp`, copies the sibling companion `.dng` during `_replay()`
+  when present, retries quarantined JPEG-XL DNGs when LibRaw gains `USE_DNGSDK` and
+  decodes them directly, and avoids forgetting ledger entries during `dry_run`.
+- Directory overlap checks in `unjxld/config.py`: `_norm()` now resolves symlinks with
+  `os.path.realpath()` so symlinked aliases cannot bypass distinct-directory or
+  inside-inbox guards.
+
+### Changed
+
+- Precomputes and caches `dnglab analyze --raw-checksum` for the source file at most once
+  across ladder rungs in `unjxld/convert.py` and `unjxld/matrix.py`.
+- Updates `unjxld_passthrough_total` help text in `unjxld/metrics.py` and `README.md` to
+  include auto-skipped JPEG-XL DNGs.
+- Updates `docker-compose.example.yml` to pin `0.2.1` and document
+  `UNJXLD_VERIFY_RAW_CHECKSUM` and `UNJXLD_AUTO_SKIP_JXL`. (`compat-matrix.json` is
+  gitignored and regenerated as a CI artifact.)
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
@@ -92,4 +123,6 @@ First release. Multi-arch image at `ghcr.io/booyaka101/unjxld:0.1.0`.
 - Quarantine moves the original out of the inbox, so an automatic retry after a DNGLab
   upgrade only happens if that file is put back. Nothing rescans the quarantine folder.
 
+[0.2.1]: https://github.com/booyaka101/unjxld/releases/tag/v0.2.1
+[0.2.0]: https://github.com/booyaka101/unjxld/releases/tag/v0.2.0
 [0.1.0]: https://github.com/booyaka101/unjxld/releases/tag/v0.1.0

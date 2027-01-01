@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import JXL_COMPRESSION
 from .config import Config
-from .convert import convert, copy_with_metadata, should_auto_skip
+from .convert import PROCESS_RAW, convert, copy_with_metadata, should_auto_skip
 from .dngprobe import DngInfo, LibRawCapabilities, ProbeError, probe, probe_libraw_capabilities
 from .ledger import CONVERTED, FAILED, PASSTHROUGH, QUARANTINED, Ledger, content_key
 from .log import emit
@@ -171,8 +171,9 @@ class Pipeline:
         if record is None:
             return None
         if record.outcome in (QUARANTINED, FAILED):
-            if self._worth_retrying(record):
-                self.ledger.forget(key)
+            if self._worth_retrying(record, src):
+                if not self.cfg.dry_run:
+                    self.ledger.forget(key)
                 return None
             self.metrics.inc("unjxld_skipped_total")
             return Outcome(SKIPPED, rel, f"already {record.outcome}")
@@ -188,7 +189,13 @@ class Pipeline:
             emit("dry-run", src=rel, action=REUSED, would_copy=str(target))
             return Outcome(REUSED, rel, "dry run")
         copy_with_metadata(published, target)
-        self._copy_sidecars(src, target)
+        companion: Path | None = None
+        if record.rung == PROCESS_RAW:
+            companion = self._target_for(rel, src.suffix)
+            companion_src = _find_companion_dng(published, src, record.src_path)
+            if companion_src is not None:
+                copy_with_metadata(companion_src, companion)
+        self._copy_sidecars(src, target, companion=companion)
         self.ledger.record(
             key, src_path=str(src), rel_path=rel, outcome=record.outcome, rung=record.rung,
             in_bytes=record.in_bytes, out_bytes=record.out_bytes, secs=0.0,
@@ -201,13 +208,30 @@ class Pipeline:
         return Outcome(REUSED, rel, "copied from an earlier conversion", record.rung,
                        record.in_bytes, record.out_bytes or 0)
 
-    def _worth_retrying(self, record) -> bool:
-        """A quarantine is only final for the dnglab that produced it. A newer one may well
-        read the file, and re-quarantining costs one conversion attempt."""
+    def _worth_retrying(self, record, src: Path | None = None) -> bool:
+        """A quarantine is only final for the dnglab build (or LibRaw without USE_DNGSDK)
+        that produced it."""
         if self.cfg.retry_quarantined:
             return True
         was = record.dnglab_version
-        return bool(was) and was != self.dnglab_version
+        if bool(was) and was != self.dnglab_version:
+            return True
+        if (
+            src is not None
+            and record.outcome == QUARANTINED
+            and self.cfg.only_unreadable
+            and self.cfg.auto_skip_jxl
+        ):
+            caps = self._get_libraw_caps()
+            if caps.supports_jxl_dng:
+                try:
+                    info = probe(src)
+                except (ProbeError, OSError):
+                    return False
+                if info.compression == JXL_COMPRESSION:
+                    skip, _ = should_auto_skip(self.runner, src, info, caps)
+                    return skip
+        return False
 
     def _passthrough(self, key: str, src: Path, rel: str, info: DngInfo, detail: str) -> Outcome:
         target = self._target_for(rel, src.suffix)
@@ -253,9 +277,10 @@ class Pipeline:
             target.parent.mkdir(parents=True, exist_ok=True)
             self._stamp(result.output, src, info)
             os.replace(result.output, target)
-            if result.is_sidecar:
-                copy_with_metadata(src, self._target_for(rel, src.suffix))
-            self._copy_sidecars(src, target)
+            companion = self._target_for(rel, src.suffix) if result.is_sidecar else None
+            if companion is not None:
+                copy_with_metadata(src, companion)
+            self._copy_sidecars(src, target, companion=companion)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
@@ -326,17 +351,23 @@ class Pipeline:
             when = src.stat().st_mtime
         os.utime(output, (when, when))
 
-    def _copy_sidecars(self, src: Path, target: Path) -> None:
-        """darktable writes photo.dng.xmp and Lightroom writes photo.xmp, and the two tools
-        only find their own form, so whichever one is there is the one that gets published."""
-        for suffix in SIDECAR_SUFFIXES:
-            for candidate, name in (
-                (src.with_name(src.name + suffix), target.name + suffix.lower()),
-                (src.with_suffix(suffix), target.stem + suffix.lower()),
-            ):
+    def _copy_sidecars(self, src: Path, target: Path, *, companion: Path | None = None) -> None:
+        """Copy all XMP sidecar variants present (darktable photo.dng.xmp and Lightroom photo.xmp).
+
+        For rung-3 process-raw outputs, attach the double-suffix sidecar to the companion .dng
+        instead of renaming it to .tif.xmp.
+        """
+        double_base = companion if companion is not None else target
+        forms = (
+            (lambda sfx: src.with_name(src.name + sfx), double_base.name + ".xmp"),
+            (lambda sfx: src.with_suffix(sfx), target.stem + ".xmp"),
+        )
+        for make_candidate, out_name in forms:
+            for suffix in SIDECAR_SUFFIXES:
+                candidate = make_candidate(suffix)
                 if candidate.is_file():
-                    copy_with_metadata(candidate, target.with_name(name))
-                    return
+                    copy_with_metadata(candidate, target.with_name(out_name))
+                    break
 
     def _apply_originals(self, src: Path, rel: str) -> None:
         action = self.cfg.originals
@@ -353,6 +384,17 @@ class Pipeline:
             emit("originals-failed", src=rel, action=action, detail=str(exc))
             return
         emit("originals", src=rel, action=action)
+
+
+def _find_companion_dng(published: Path, src: Path, record_src_path: str) -> Path | None:
+    """Locate the companion source DNG stored beside a rung-3 process-raw TIFF."""
+    for suffix in (Path(record_src_path).suffix, src.suffix, ".dng", ".DNG"):
+        if not suffix:
+            continue
+        candidate = published.with_name(published.stem + suffix)
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _size_of(path: Path) -> int:

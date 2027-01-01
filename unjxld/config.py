@@ -158,7 +158,7 @@ def validate(cfg: Config) -> Config:
 
 
 def _norm(p: Path) -> Path:
-    return Path(os.path.normpath(os.path.abspath(str(p))))
+    return Path(os.path.realpath(os.path.abspath(str(p))))
 
 
 def _is_within(child: Path, parent: Path) -> bool:
