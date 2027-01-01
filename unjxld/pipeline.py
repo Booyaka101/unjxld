@@ -172,7 +172,8 @@ class Pipeline:
             return None
         if record.outcome in (QUARANTINED, FAILED):
             if self._worth_retrying(record, src):
-                self.ledger.forget(key)
+                if not self.cfg.dry_run:
+                    self.ledger.forget(key)
                 return None
             self.metrics.inc("unjxld_skipped_total")
             return Outcome(SKIPPED, rel, f"already {record.outcome}")

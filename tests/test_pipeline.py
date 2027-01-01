@@ -561,6 +561,13 @@ def test_quarantined_jxl_retries_when_libraw_gains_dngsdk(bench):
 
     from fakes import READABLE
     bench.runner.text = READABLE
+    dry_pipe = Pipeline(
+        replace(bench.cfg, dry_run=True),
+        bench.ledger, bench.metrics, bench.runner, "0.8.0", bench.stop, libraw_caps=new_caps,
+    )
+    assert dry_pipe.process(again).action == PASSTHROUGH
+    assert bench.ledger.get(content_key(again)).outcome == QUARANTINED
+
     outcome = upgraded_pipe.process(again)
     assert outcome.action == PASSTHROUGH
     assert "auto-skip" in outcome.detail
