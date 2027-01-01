@@ -32,8 +32,8 @@ All notable changes to this project are documented here. The format follows
 - Updates `unjxld_passthrough_total` help text in `unjxld/metrics.py` and `README.md` to
   include auto-skipped JPEG-XL DNGs.
 - Updates `docker-compose.example.yml` to pin `0.2.1` and document
-  `UNJXLD_VERIFY_RAW_CHECKSUM` and `UNJXLD_AUTO_SKIP_JXL`, and refreshes
-  `compat-matrix.json` from the CI measurement run.
+  `UNJXLD_VERIFY_RAW_CHECKSUM` and `UNJXLD_AUTO_SKIP_JXL`. (`compat-matrix.json` is
+  gitignored and regenerated as a CI artifact.)
 
 ## [0.2.0] - 2026-12-20
 
