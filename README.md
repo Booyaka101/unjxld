@@ -7,13 +7,13 @@
 <p align="center">
   <a href="#quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-1-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-1-light.svg" /><img alt="Quick start" src=".github/assets/btn-1-light.svg" height="34" /></picture></a>&nbsp;&nbsp;
   <a href="#compatibility"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-2-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-2-light.svg" /><img alt="Compatibility matrix" src=".github/assets/btn-2-light.svg" height="34" /></picture></a>&nbsp;&nbsp;
-  <a href="https://github.com/Booyaka101/unjxld/releases/tag/v0.2.0"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg" /><img alt="Release v0.2.0" src=".github/assets/btn-3-light.svg" height="34" /></picture></a>
+  <a href="https://github.com/Booyaka101/unjxld/releases/tag/v0.2.1"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-3-dark.svg" /><source media="(prefers-color-scheme: light)" srcset=".github/assets/btn-3-light.svg" /><img alt="Release v0.2.1" src=".github/assets/btn-3-light.svg" height="34" /></picture></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/Booyaka101/unjxld/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/unjxld/ci.yml?branch=main&amp;style=flat-square&amp;label=ci&amp;labelColor=181816&amp;color=1f6f4a" /></a>
   <a href="https://github.com/Booyaka101/unjxld/actions/workflows/matrix.yml"><img alt="Compat Matrix" src="https://img.shields.io/github/actions/workflow/status/Booyaka101/unjxld/matrix.yml?branch=main&amp;style=flat-square&amp;label=matrix&amp;labelColor=181816&amp;color=1f6f4a" /></a>
-  <a href="https://github.com/Booyaka101/unjxld/releases/tag/v0.2.0"><img alt="Release" src="https://img.shields.io/github/v/release/Booyaka101/unjxld?style=flat-square&amp;labelColor=181816&amp;color=c24d2c" /></a>
+  <a href="https://github.com/Booyaka101/unjxld/releases/tag/v0.2.1"><img alt="Release" src="https://img.shields.io/github/v/release/Booyaka101/unjxld?style=flat-square&amp;labelColor=181816&amp;color=c24d2c" /></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-5c5a54?style=flat-square&amp;labelColor=181816" /></a>
   <img alt="Platforms amd64 and arm64" src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-5c5a54?style=flat-square&amp;labelColor=181816" />
 </p>
@@ -49,7 +49,7 @@ docker run -d --name unjxld \
   -v /srv/photos/quarantine:/quarantine \
   -v unjxld-state:/state \
   -p 9109:9109 \
-  ghcr.io/booyaka101/unjxld:0.2.0
+  ghcr.io/booyaka101/unjxld:0.2.1
 ```
 
 Drop a DNG into `/srv/photos/incoming`. Within a scan interval it appears in `/srv/photos/library/unjxld`, readable. Point your photo server at that second folder.
@@ -169,7 +169,7 @@ Measured, not asserted. `python -m unjxld.matrix run` runs every fetched fixture
 
 The ladder column is what conversion produces. With the default `UNJXLD_ONLY_UNREADABLE=true` the rows LibRaw already reads are copied through untouched instead, so that column is what you get if you turn it off.
 
-Measured by `python -m unjxld.matrix` with dnglab 0.8.0 and Debian libraw-bin, unjxld 0.2.0.
+Measured by `python -m unjxld.matrix` with dnglab 0.8.0 and Debian libraw-bin, unjxld 0.2.1.
 <!-- compat-matrix:end -->
 
 <picture>
@@ -223,7 +223,7 @@ Everything is an environment variable. There are no command-line flags. A TOML f
 |---|---|---|
 | `unjxld_scanned_total` | counter | Files examined by the scan loop. Counts a file again on every pass, so it grows even when nothing happens. |
 | `unjxld_converted_total` | counter | Files converted and published to the outbox. |
-| `unjxld_passthrough_total` | counter | Readable non-JPEG-XL files copied through unchanged. |
+| `unjxld_passthrough_total` | counter | Readable files (including auto-skipped JPEG-XL DNGs) copied through unchanged. |
 | `unjxld_reused_total` | counter | Files published by copying an earlier conversion of the same content. |
 | `unjxld_skipped_total` | counter | Files the ledger had already settled. |
 | `unjxld_quarantined_total` | counter | Files moved to quarantine after every rung failed. |
@@ -322,7 +322,7 @@ Fixtures are downloaded, never committed and never baked into the image. The pix
 Building the multi-arch image:
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 -t unjxld:0.2.0 .
+docker buildx build --platform linux/amd64,linux/arm64 -t unjxld:0.2.1 .
 ```
 
 The DNGLab .deb is pulled from its GitHub release and checked against a sha256 pinned in the Dockerfile, one per architecture. A changed upstream artifact fails the build rather than shipping quietly.

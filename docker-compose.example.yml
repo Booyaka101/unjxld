@@ -1,6 +1,6 @@
 services:
   unjxld:
-    image: ghcr.io/booyaka101/unjxld:0.1.0
+    image: ghcr.io/booyaka101/unjxld:0.2.1
     container_name: unjxld
     restart: unless-stopped
     environment:
@@ -21,6 +21,10 @@ services:
       UNJXLD_EMBED_RAW: "false"
       # true copies DNGs LibRaw already reads straight through, untouched.
       UNJXLD_ONLY_UNREADABLE: "true"
+      # Require source and converted DNGs to share the exact decoded raw-plane checksum.
+      UNJXLD_VERIFY_RAW_CHECKSUM: "true"
+      # Skip JPEG-XL conversion when LibRaw >= 0.22 with USE_DNGSDK reads the input directly.
+      UNJXLD_AUTO_SKIP_JXL: "true"
       # keep | move | delete. keep is the safe default; move needs the originals volume.
       UNJXLD_ORIGINALS: keep
       UNJXLD_MAX_OUTPUT_RATIO: "6"
