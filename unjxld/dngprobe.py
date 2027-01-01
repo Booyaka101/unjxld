@@ -24,14 +24,24 @@ LIBRAW_CAPS_DNGSDK = 1 << 1
 LIBRAW_JXL_MIN_VERSION = (0, 22)
 RAW_IDENTIFY = "raw-identify"
 
-_LIBRAW_VERSION_RE = re.compile(r"(?:libraw[^\d]{0,12})?(\d+)\.(\d+)(?:\.(\d+))?", re.IGNORECASE)
+_LIBRAW_NAMED_VERSION_RE = re.compile(r"\blibraw[^\d\n]{0,12}(\d+)\.(\d+)(?:\.(\d+))?", re.IGNORECASE)
+_LIBRAW_BANNER_VERSION_RE = re.compile(
+    r"^\s*(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z0-9._-]+)?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
 _CAPS_HEX_RE = re.compile(r"\b(?:capabilities|caps)\s*[:=]\s*0x([0-9a-fA-F]+)\b", re.IGNORECASE)
+_DNGSDK_TOKEN = r"(?:USE_|LIBRAW_CAPS_)?DNGSDK"
 _DNGSDK_DISABLED_RE = re.compile(
-    r"(?:\bNO_DNGSDK\b|\bUSE_DNGSDK\s*=\s*(?:0|false|off|no)\b|-UUSE_DNGSDK)",
+    rf"(?:\bNO_DNGSDK\b"
+    rf"|\b(?:without|no)\s+{_DNGSDK_TOKEN}\b"
+    rf"|\b{_DNGSDK_TOKEN}\s*[:=]\s*(?:0|false|off|no|disabled)\b"
+    rf"|\b{_DNGSDK_TOKEN}\s+(?:is\s+)?(?:disabled|off|missing|unavailable|not\s+(?:enabled|available|supported|compiled|built))\b"
+    rf"|-U\s*USE_DNGSDK\b)",
     re.IGNORECASE,
 )
 _DNGSDK_ENABLED_RE = re.compile(
-    r"(?:\bUSE_DNGSDK(?:\s*=\s*(?:1|true|on|yes))?\b|\bLIBRAW_CAPS_DNGSDK\b|\bDNGSDK\b)",
+    rf"(?:\b{_DNGSDK_TOKEN}\s*[:=]\s*(?:1|true|on|yes|enabled)\b"
+    rf"|\b(?:USE_DNGSDK|LIBRAW_CAPS_DNGSDK)\b(?!\s*[:=]))",
     re.IGNORECASE,
 )
 _LIBRAW_SONAMES = ("libraw.so.23", "libraw_r.so.23", "libraw.so.20", "libraw_r.so.20", "libraw.so")
@@ -241,8 +251,7 @@ def parse_libraw_version(text: str) -> tuple[tuple[int, ...] | None, str | None]
     """Extract a (major, minor[, patch]) tuple and display string from LibRaw output."""
     if not text:
         return None, None
-    named = re.search(r"libraw[^\d\n]{0,12}(\d+)\.(\d+)(?:\.(\d+))?", text, re.IGNORECASE)
-    match = named or _LIBRAW_VERSION_RE.search(text)
+    match = _LIBRAW_NAMED_VERSION_RE.search(text) or _LIBRAW_BANNER_VERSION_RE.search(text)
     if match is None:
         return None, None
     parts = tuple(int(g) for g in match.groups() if g is not None)
@@ -313,6 +322,8 @@ def _probe_libraw_ctypes(lib: object | None = None) -> LibRawCapabilities | None
         if hasattr(caps_fn, "restype"):
             caps_fn.restype = ctypes.c_uint
         raw_ver = version_fn()
+        if raw_ver is None:
+            return None
         ver_text = raw_ver.decode("utf-8", errors="replace") if isinstance(raw_ver, bytes) else str(raw_ver)
         mask = int(caps_fn())
     except (OSError, AttributeError, TypeError, ValueError):
@@ -329,12 +340,18 @@ def probe_libraw_capabilities(
 ) -> LibRawCapabilities:
     """Detect whether the runtime LibRaw is >= 0.22 compiled with USE_DNGSDK.
 
-    Checks an injected library handle first, then `raw-identify -v` via `runner`, then the
-    host `libraw` shared library via ctypes. Fails closed (supports_jxl_dng=False) when
-    LibRaw version or build capabilities cannot be verified.
+    Checks an injected library handle first, then the host `libraw` shared library via
+    ctypes (`libraw_version` / `libraw_capabilities`), then falls back to `raw-identify -v`
+    via `runner`. Fails closed (supports_jxl_dng=False) when LibRaw version or build
+    capabilities cannot be verified.
     """
     if lib is not None:
         detected = _probe_libraw_ctypes(lib)
+        if detected is not None:
+            return detected
+
+    if use_ctypes:
+        detected = _probe_libraw_ctypes()
         if detected is not None:
             return detected
 
@@ -347,13 +364,8 @@ def probe_libraw_capabilities(
             result = None
         if result is not None and result.output.strip():
             parsed = parse_libraw_capabilities(result.output, source="raw-identify")
-            if parsed.version is not None or parsed.use_dngsdk or parsed.capabilities_mask is not None:
+            if parsed.capabilities_mask is not None or parsed.version is not None or parsed.use_dngsdk:
                 return parsed
-
-    if use_ctypes:
-        detected = _probe_libraw_ctypes()
-        if detected is not None:
-            return detected
 
     return LibRawCapabilities(
         version=None,

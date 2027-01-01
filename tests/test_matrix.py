@@ -93,3 +93,32 @@ def test_the_row_order_does_not_depend_on_argv_order(tmp_path, monkeypatch):
 def test_a_fixture_that_is_not_there_is_named_not_measured(tmp_path, capsys):
     assert matrix.main(["run", str(tmp_path / "absent.dng")]) == 1
     assert "absent.dng" in capsys.readouterr().err
+
+
+def test_measure_computes_source_raw_checksum_once_across_rungs(tmp_path):
+    import tiffbuild as tb
+    from fakes import DEFAULT_RAW_CHECKSUM, FakeRunner
+    from unjxld.runner import Completed
+
+    src = tmp_path / "jxl.dng"
+    src.write_bytes(tb.dng(primary=tb.raw_ifd()))
+    converted = tb.dng(primary=tb.raw_ifd(compression=7))
+
+    class MatrixRunner(FakeRunner):
+        def run(self, argv, timeout=None):
+            if argv[0] == "dnglab" and "-v" in argv and "convert" in argv:
+                self.calls.append(list(argv))
+                from pathlib import Path
+                Path(argv[-1]).write_bytes(converted)
+                return Completed(list(argv), 0, "", "")
+            if argv[0] == "dnglab" and "process-raw" in argv:
+                self.calls.append(list(argv))
+                return Completed(list(argv), 1, "", "unsupported")
+            return super().run(argv, timeout=timeout)
+
+    runner = MatrixRunner(raw_checksums=DEFAULT_RAW_CHECKSUM)
+    row = matrix.measure(src, runner)
+    assert [r.rung for r in row.rungs] == ["lossless", "uncompressed", "process-raw"]
+    assert row.rungs[0].ok and row.rungs[1].ok
+    src_cs_calls = [c for c in runner.calls if c == ["dnglab", "analyze", "--raw-checksum", str(src)]]
+    assert len(src_cs_calls) == 1

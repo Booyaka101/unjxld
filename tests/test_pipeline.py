@@ -18,7 +18,7 @@ from fakes import UNSUPPORTED, FakeRunner
 from files import put_bytes
 from unjxld import pipeline as pipeline_module
 from unjxld.config import Config
-from unjxld.convert import AUTO_SKIP, convert, should_auto_skip
+from unjxld.convert import AUTO_SKIP, PROCESS_RAW, RungResult, convert, should_auto_skip
 from unjxld.dngprobe import LIBRAW_CAPS_DNGSDK, LibRawCapabilities, probe
 from unjxld.ledger import FAILED, PASSTHROUGH, QUARANTINED, Ledger, content_key
 from unjxld.log import configure
@@ -269,6 +269,57 @@ def test_double_suffix_sidecar_keeps_its_name(bench):
     assert not (bench.cfg.outbox / "a.xmp").exists()
 
 
+def test_both_sidecar_forms_are_copied(bench):
+    src = bench.put("IMG_001.dng", NON_JXL)
+    (bench.cfg.inbox / "IMG_001.dng.xmp").write_text("<darktable/>", encoding="utf-8")
+    (bench.cfg.inbox / "IMG_001.xmp").write_text("<lightroom/>", encoding="utf-8")
+    bench.pipeline().process(src)
+    assert (bench.cfg.outbox / "IMG_001.dng.xmp").read_text(encoding="utf-8") == "<darktable/>"
+    assert (bench.cfg.outbox / "IMG_001.xmp").read_text(encoding="utf-8") == "<lightroom/>"
+
+
+def test_process_raw_sidecars_and_replay_preserve_companion_dng(bench, monkeypatch):
+    def fake_convert(runner, source, info, workdir, **kwargs):
+        tif = workdir / (source.stem + ".tif")
+        tif.write_bytes(b"TIFF-DATA")
+        return RungResult(PROCESS_RAW, True, tif, None, 0.2, "tiff ok")
+
+    monkeypatch.setattr(pipeline_module, "convert", fake_convert)
+    src = bench.put("2025/photo.dng", JXL_DNG)
+    (bench.cfg.inbox / "2025/photo.dng.xmp").write_text("<darktable/>", encoding="utf-8")
+    (bench.cfg.inbox / "2025/photo.xmp").write_text("<lightroom/>", encoding="utf-8")
+    pipe = bench.pipeline(auto_skip_jxl=False)
+    outcome = pipe.process(src)
+    assert outcome.rung == PROCESS_RAW
+    assert (bench.cfg.outbox / "2025/photo.tif").read_bytes() == b"TIFF-DATA"
+    assert (bench.cfg.outbox / "2025/photo.dng").read_bytes() == JXL_DNG
+    assert (bench.cfg.outbox / "2025/photo.dng.xmp").read_text(encoding="utf-8") == "<darktable/>"
+    assert (bench.cfg.outbox / "2025/photo.xmp").read_text(encoding="utf-8") == "<lightroom/>"
+    assert not (bench.cfg.outbox / "2025/photo.tif.xmp").exists()
+
+    dup = bench.put("albums/dup.dng", JXL_DNG)
+    (bench.cfg.inbox / "albums/dup.dng.xmp").write_text("<dt-dup/>", encoding="utf-8")
+    (bench.cfg.inbox / "albums/dup.xmp").write_text("<lr-dup/>", encoding="utf-8")
+    replayed = pipe.process(dup)
+    assert replayed.action == REUSED
+    assert (bench.cfg.outbox / "albums/dup.tif").read_bytes() == b"TIFF-DATA"
+    assert (bench.cfg.outbox / "albums/dup.dng").read_bytes() == JXL_DNG
+    assert (bench.cfg.outbox / "albums/dup.dng.xmp").read_text(encoding="utf-8") == "<dt-dup/>"
+    assert (bench.cfg.outbox / "albums/dup.xmp").read_text(encoding="utf-8") == "<lr-dup/>"
+    assert not (bench.cfg.outbox / "albums/dup.tif.xmp").exists()
+
+    (bench.cfg.outbox / "2025/photo.dng").unlink()
+    (bench.cfg.outbox / "albums/dup.dng").unlink()
+    missing = bench.put("missing/copy.dng", JXL_DNG)
+    (bench.cfg.inbox / "missing/copy.dng.xmp").write_text("<dt-missing/>", encoding="utf-8")
+    replayed_missing = pipe.process(missing)
+    assert replayed_missing.action == REUSED
+    assert (bench.cfg.outbox / "missing/copy.tif").read_bytes() == b"TIFF-DATA"
+    assert not (bench.cfg.outbox / "missing/copy.dng").exists()
+    assert (bench.cfg.outbox / "missing/copy.dng.xmp").read_text(encoding="utf-8") == "<dt-missing/>"
+    assert not (bench.cfg.outbox / "missing/copy.tif.xmp").exists()
+
+
 def test_dry_run_writes_nothing(bench):
     src = bench.put("a.dng", NON_JXL)
     outcome = bench.pipeline(dry_run=True).process(src)
@@ -488,3 +539,76 @@ def test_convert_auto_skip_returns_auto_skip_rung(tmp_path):
     assert result.rung == AUTO_SKIP
     assert result.is_auto_skipped
     assert not any(c[0] == "dnglab" for c in runner.calls)
+
+
+def test_quarantined_jxl_retries_when_libraw_gains_dngsdk(bench):
+    old_caps = LibRawCapabilities((0, 20, 2), "0.20.2", False, 0, "libraw-ctypes", "LibRaw 0.20.2 (USE_DNGSDK=no)")
+    new_caps = LibRawCapabilities((0, 22, 0), "0.22.0", True, LIBRAW_CAPS_DNGSDK, "libraw-ctypes", "LibRaw 0.22.0 (USE_DNGSDK=yes)")
+    src = bench.put("jxl.dng", JXL_DNG)
+    old_pipe = Pipeline(bench.cfg, bench.ledger, bench.metrics, bench.runner, "0.8.0", bench.stop, libraw_caps=old_caps)
+    assert old_pipe.process(src).action == QUARANTINED
+
+    again = bench.put("jxl.dng", JXL_DNG)
+    disabled_pipe = Pipeline(
+        replace(bench.cfg, auto_skip_jxl=False),
+        bench.ledger, bench.metrics, bench.runner, "0.8.0", bench.stop, libraw_caps=new_caps,
+    )
+    assert disabled_pipe.process(again).action == SKIPPED
+
+    bench.runner.text = UNSUPPORTED
+    upgraded_pipe = Pipeline(bench.cfg, bench.ledger, bench.metrics, bench.runner, "0.8.0", bench.stop, libraw_caps=new_caps)
+    assert upgraded_pipe.process(again).action == SKIPPED
+
+    from fakes import READABLE
+    bench.runner.text = READABLE
+    outcome = upgraded_pipe.process(again)
+    assert outcome.action == PASSTHROUGH
+    assert "auto-skip" in outcome.detail
+    assert (bench.cfg.outbox / "jxl.dng").read_bytes() == JXL_DNG
+
+
+def test_convert_caches_source_raw_checksum_across_rungs(tmp_path):
+    from fakes import DEFAULT_RAW_CHECKSUM
+    from unjxld.runner import Completed
+
+    src = put_bytes(tmp_path / "src.dng", JXL_DNG)
+    info = probe(src)
+    bad_dng = tb.dng(primary=tb.raw_ifd(compression=7))
+    good_dng = tb.dng(primary=tb.raw_ifd(compression=1))
+
+    class LadderRunner(FakeRunner):
+        def run(self, argv, timeout=None):
+            if argv[0] == "dnglab" and "-v" in argv and "convert" in argv:
+                self.calls.append(list(argv))
+                out = Path(argv[-1])
+                out.write_bytes(bad_dng if "lossless" in argv else good_dng)
+                return Completed(list(argv), 0, "", "")
+            return super().run(argv, timeout=timeout)
+
+    runner = LadderRunner(raw_checksums={
+        "src.dng": DEFAULT_RAW_CHECKSUM,
+    })
+    # Force rung 1 to fail raw-checksum against output so rung 2 also verifies.
+    attempts = {"n": 0}
+    orig_run = runner.run
+
+    def run_with_mismatch(argv, timeout=None):
+        if len(argv) >= 4 and argv[:3] == ["dnglab", "analyze", "--raw-checksum"] and argv[3] != str(src):
+            runner.calls.append(list(argv))
+            attempts["n"] += 1
+            digest = "0" * 32 if attempts["n"] == 1 else DEFAULT_RAW_CHECKSUM
+            return Completed(list(argv), 0, digest + "\n", "")
+        return orig_run(argv, timeout=timeout)
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    runner.run = run_with_mismatch
+    result = convert(
+        runner, src, info, workdir,
+        compression="auto", embed_raw=False, max_ratio=6.0, timeout=30.0,
+        auto_skip_jxl=False,
+    )
+    assert result.ok
+    assert result.rung == "uncompressed"
+    src_cs_calls = [c for c in runner.calls if c == ["dnglab", "analyze", "--raw-checksum", str(src)]]
+    assert len(src_cs_calls) == 1
