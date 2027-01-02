@@ -5,9 +5,9 @@ ARG DEBIAN_TAG=bookworm-slim
 FROM debian:${DEBIAN_TAG} AS dnglab
 
 ARG TARGETARCH
-ARG DNGLAB_VERSION=0.8.0
-ARG DNGLAB_SHA256_AMD64=8d21eebdf827a45e6ca10229c68f241830f37826cbbf9a1ee17cced27d60d1c1
-ARG DNGLAB_SHA256_ARM64=5cf649d521aadebf7922b503dce3f5ea77334bf89ed4cc53f1031f119cbc57f6
+ARG DNGLAB_VERSION=0.9.0
+ARG DNGLAB_SHA256_AMD64=1b9e8e9026fd1dacd3b662936cb8987f50794594b4cc0dbdcd9a9546e90c37e5
+ARG DNGLAB_SHA256_ARM64=256d77b01e37653daf5b4fefc4db950a0e18579d204c125f4a25888fc9ae0234
 
 RUN set -eux; \
     apt-get update; \
@@ -30,7 +30,7 @@ RUN set -eux; \
 
 FROM debian:${DEBIAN_TAG} AS runtime
 
-ARG DNGLAB_VERSION=0.8.0
+ARG DNGLAB_VERSION=0.9.0
 ARG UNJXLD_VERSION=0.2.1
 
 LABEL org.opencontainers.image.title="unjxld" \
@@ -42,7 +42,7 @@ LABEL org.opencontainers.image.title="unjxld" \
       org.opencontainers.image.vendor="booyaka101" \
       org.unjxld.dnglab.version="${DNGLAB_VERSION}" \
       org.unjxld.dnglab.source="https://github.com/dnglab/dnglab" \
-      org.unjxld.dnglab.licenses="LGPL-2.1"
+      org.unjxld.dnglab.licenses="LGPL-2.1-only"
 
 RUN set -eux; \
     apt-get update; \
