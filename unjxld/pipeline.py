@@ -264,6 +264,7 @@ class Pipeline:
                 max_ratio=self.cfg.max_output_ratio,
                 timeout=self.cfg.convert_timeout,
                 verify_raw_checksum=self.cfg.verify_raw_checksum,
+                apply_dng_opcodes=self.cfg.apply_dng_opcodes,
                 auto_skip_jxl=False,
                 on_rung_failed=lambda r: emit("rung-failed", src=rel, rung=r.rung,
                                               detail=r.detail, secs=round(r.secs, 2)),

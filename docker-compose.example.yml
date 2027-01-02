@@ -1,6 +1,6 @@
 services:
   unjxld:
-    image: ghcr.io/booyaka101/unjxld:0.2.1
+    image: ghcr.io/booyaka101/unjxld:0.3.0
     container_name: unjxld
     restart: unless-stopped
     environment:
@@ -23,6 +23,9 @@ services:
       UNJXLD_ONLY_UNREADABLE: "true"
       # Require source and converted DNGs to share the exact decoded raw-plane checksum.
       UNJXLD_VERIFY_RAW_CHECKSUM: "true"
+      # auto | list1 | list2 | list3. Non-auto modes transform raw pixels (for example,
+      # linear DNGs whose opcodes LibRaw ignores) and require UNJXLD_VERIFY_RAW_CHECKSUM=false.
+      UNJXLD_APPLY_DNG_OPCODES: auto
       # Skip JPEG-XL conversion when LibRaw >= 0.22 with USE_DNGSDK reads the input directly.
       UNJXLD_AUTO_SKIP_JXL: "true"
       # keep | move | delete. keep is the safe default; move needs the originals volume.

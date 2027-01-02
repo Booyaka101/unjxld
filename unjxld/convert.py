@@ -84,16 +84,24 @@ def dnglab_version(runner: Runner) -> str:
     return result.output.strip().split()[-1] if result.ok and result.output.strip() else "unknown"
 
 
-def _convert_argv(rung: str, source: Path, target: Path, embed_raw: bool) -> list[str]:
+def _convert_argv(
+    rung: str,
+    source: Path,
+    target: Path,
+    embed_raw: bool,
+    apply_dng_opcodes: str = "auto",
+) -> list[str]:
     if rung == PROCESS_RAW:
         return [DNGLAB, "-v", "process-raw", "-f", str(source), str(target)]
-    return [
+    argv = [
         DNGLAB, "-v", "convert",
         "-c", rung,
         "--embed-raw", "true" if embed_raw else "false",
-        "-f",
-        str(source), str(target),
     ]
+    if apply_dng_opcodes != "auto":
+        argv += ["--apply-dng-opcodes", apply_dng_opcodes]
+    argv += ["-f", str(source), str(target)]
+    return argv
 
 
 def cache_source_checksum(
@@ -124,6 +132,7 @@ def run_rung(
     max_ratio: float,
     timeout: float,
     verify_raw_checksum: bool = True,
+    apply_dng_opcodes: str = "auto",
     source_checksum: RawChecksum | None = None,
     source_checksum_getter: Callable[[], RawChecksum] | None = None,
 ) -> RungResult:
@@ -132,7 +141,10 @@ def run_rung(
     target = workdir / (source.stem + suffix)
     started = time.monotonic()
     try:
-        result = runner.run(_convert_argv(rung, source, target, embed_raw), timeout=timeout)
+        result = runner.run(
+            _convert_argv(rung, source, target, embed_raw, apply_dng_opcodes=apply_dng_opcodes),
+            timeout=timeout,
+        )
     except ToolMissing as exc:
         return RungResult(rung, False, None, None, time.monotonic() - started, str(exc))
     secs = time.monotonic() - started
@@ -182,6 +194,7 @@ def convert(
     timeout: float,
     on_rung_failed=None,
     verify_raw_checksum: bool = True,
+    apply_dng_opcodes: str = "auto",
     auto_skip_jxl: bool = True,
     capabilities: LibRawCapabilities | None = None,
     source_checksum: RawChecksum | None = None,
@@ -200,6 +213,7 @@ def convert(
             runner, rung, source, info, workdir,
             embed_raw=embed_raw, max_ratio=max_ratio, timeout=timeout,
             verify_raw_checksum=verify_raw_checksum,
+            apply_dng_opcodes=apply_dng_opcodes,
             source_checksum_getter=get_source_checksum,
         )
         # A rung that lost its child to shutdown has not told us anything about the file, so

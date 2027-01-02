@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning is
 [semantic](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2027-01-02
+
+### Added
+
+- Opt-in `UNJXLD_APPLY_DNG_OPCODES` (`auto | list1 | list2 | list3`, default `auto`)
+  in `unjxld/config.py`, `unjxld/convert.py`, and `unjxld/pipeline.py`, matching
+  `dnglab v0.9.0`'s `ApplyDngOpcodes` enum. Non-`auto` modes pass
+  `--apply-dng-opcodes <mode>` to `dnglab convert` (for example, `list2` for linear
+  JXL DNGs whose remaining opcodes LibRaw ignores) and fail closed with `ConfigError`
+  unless `UNJXLD_VERIFY_RAW_CHECKSUM=false`, because applying opcodes modifies raw
+  pixel data.
+- Unit tests for config validation and argv/pipeline forwarding plus an end-to-end
+  test exercising `apply_dng_opcodes="list2"` with `verify_raw_checksum=False` on
+  `jxl_s24ultra_small.dng`.
+
+### Changed
+
+- Bumped the pinned DNGLab `.deb` in `Dockerfile` from `0.8.0` to `0.9.0` (verified
+  official `amd64` and `arm64` SHA-256 digests) and updated the license metadata to
+  `LGPL-2.1-only` (matching `dnglab/dnglab#1025`).
+- Regenerated the `README.md` compatibility table from CI's real `dnglab 0.9.0`
+  measurement (`cc0_s23ultra.dng` `lossless` ratio moved `0.68x -> 0.91x`, while
+  both S24 Ultra JXL fixtures kept identical raw checksums and ratios at `1.09x` and
+  `1.12x`; rung-3 `process-raw` now passes on all three fixtures instead of producing
+  flat frames).
+- Updated `docker-compose.example.yml` and `README.md` to pin `0.3.0` and document
+  `UNJXLD_APPLY_DNG_OPCODES`.
+
 ## [0.2.1] - 2027-01-01
 
 ### Fixed

@@ -49,7 +49,7 @@ docker run -d --name unjxld \
   -v /srv/photos/quarantine:/quarantine \
   -v unjxld-state:/state \
   -p 9109:9109 \
-  ghcr.io/booyaka101/unjxld:0.2.1
+  ghcr.io/booyaka101/unjxld:0.3.0
 ```
 
 Drop a DNG into `/srv/photos/incoming`. Within a scan interval it appears in `/srv/photos/library/unjxld`, readable. Point your photo server at that second folder.
@@ -163,13 +163,13 @@ Measured, not asserted. `python -m unjxld.matrix run` runs every fetched fixture
 <!-- compat-matrix:start -->
 | Fixture | Camera | DNG | Compression | Pixels | LibRaw reads it as-is | Ladder result |
 |---|---|---|---|---|---|---|
-| `cc0_s23ultra.dng` | samsung Galaxy S23 Ultra | 1.6.0.0 | 7 | 3648x2736 | yes | lossless (0.68x) |
+| `cc0_s23ultra.dng` | samsung Galaxy S23 Ultra | 1.6.0.0 | 7 | 3648x2736 | yes | lossless (0.91x) |
 | `jxl_s24ultra.dng` | samsung Galaxy S24 Ultra | 1.7.0.0 | 52546 (JPEG XL) | 8152x6112 | no (Unsupported file format or not RAW file) | lossless (1.09x) |
 | `jxl_s24ultra_small.dng` | samsung Galaxy S24 Ultra | 1.7.0.0 | 52546 (JPEG XL) | 4000x3000 | no (Unsupported file format or not RAW file) | lossless (1.12x) |
 
 The ladder column is what conversion produces. With the default `UNJXLD_ONLY_UNREADABLE=true` the rows LibRaw already reads are copied through untouched instead, so that column is what you get if you turn it off.
 
-Measured by `python -m unjxld.matrix` with dnglab 0.8.0 and Debian libraw-bin, unjxld 0.2.1.
+Measured by `python -m unjxld.matrix` with dnglab 0.9.0 and Debian libraw-bin, unjxld 0.3.0.
 <!-- compat-matrix:end -->
 
 <picture>
@@ -199,6 +199,7 @@ Everything is an environment variable. There are no command-line flags. A TOML f
 | `UNJXLD_EMBED_RAW` | `false` | Passed to DNGLab. `true` keeps the original raw inside the output, roughly doubling its size. |
 | `UNJXLD_ONLY_UNREADABLE` | `true` | Copy DNGs LibRaw already reads through untouched. Set `false` to convert everything. |
 | `UNJXLD_VERIFY_RAW_CHECKSUM` | `true` | Require `dnglab analyze --raw-checksum` to match between source and converted DNG. Set `false` to relax explicitly. |
+| `UNJXLD_APPLY_DNG_OPCODES` | `auto` | `auto`, `list1`, `list2` or `list3`. Passed to DNGLab when not `auto`. Non-`auto` modes transform raw pixels (such as linear DNGs whose opcodes LibRaw ignores) and require `UNJXLD_VERIFY_RAW_CHECKSUM=false`. |
 | `UNJXLD_AUTO_SKIP_JXL` | `true` | Skip JPEG-XL conversion when LibRaw >= 0.22 with `USE_DNGSDK` natively decodes the input (requires `UNJXLD_ONLY_UNREADABLE=true`). |
 | `UNJXLD_ORIGINALS` | `keep` | `keep`, `move` or `delete`. Degrades to `keep` with a warning on a read-only inbox. |
 | `UNJXLD_MAX_OUTPUT_RATIO` | `6` | Reject an output more than this many times the input's size. |
@@ -322,7 +323,7 @@ Fixtures are downloaded, never committed and never baked into the image. The pix
 Building the multi-arch image:
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 -t unjxld:0.2.1 .
+docker buildx build --platform linux/amd64,linux/arm64 -t unjxld:0.3.0 .
 ```
 
 The DNGLab .deb is pulled from its GitHub release and checked against a sha256 pinned in the Dockerfile, one per architecture. A changed upstream artifact fails the build rather than shipping quietly.
@@ -343,6 +344,6 @@ Previously published MIT releases remain available under MIT. Changes on `main` 
 
 For commercial licensing inquiries, contact `cbosch101@gmail.com`.
 
-The conversion is [DNGLab](https://github.com/dnglab/dnglab) by Daniel Vogelbacher, LGPL-2.1, redistributed unmodified as its official `.deb`; its copyright file is at `/usr/share/doc/dnglab/copyright` in the image. JPEG XL decoding inside DNGLab is [jxl-oxide](https://github.com/tirr-c/jxl-oxide). Verification uses [LibRaw](https://www.libraw.org/) via Debian's `libraw-bin`.
+The conversion is [DNGLab](https://github.com/dnglab/dnglab) by Daniel Vogelbacher, LGPL-2.1-only, redistributed unmodified as its official `.deb`; its copyright file is at `/usr/share/doc/dnglab/copyright` in the image. JPEG XL decoding inside DNGLab is [jxl-oxide](https://github.com/tirr-c/jxl-oxide). Verification uses [LibRaw](https://www.libraw.org/) via Debian's `libraw-bin`.
 
 If unjxld is useful to you, the project that deserves the star is DNGLab.

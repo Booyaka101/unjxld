@@ -115,7 +115,7 @@ def run_once(cfg: Config) -> Daemon:
 
 def test_dnglab_is_the_pinned_version():
     out = subprocess.run(["dnglab", "--version"], capture_output=True, text=True, timeout=60)
-    assert "0.8.0" in out.stdout + out.stderr, out.stdout + out.stderr
+    assert "0.9.0" in out.stdout + out.stderr, out.stdout + out.stderr
 
 
 def test_the_fixture_is_what_the_brief_describes():
@@ -233,6 +233,19 @@ def test_the_round_trip_keeps_every_raw_bit(tree):
     assert raw_checksum(src) == raw_checksum(tree.outbox / "a.dng")
 
 
+def test_apply_dng_opcodes_list2_produces_readable_dng(tree):
+    """Evaluate --apply-dng-opcodes list2 with checksum verification explicitly relaxed."""
+    src = tree.place(SMALL_JXL_FIXTURE, "a.dng")
+    daemon = run_once(tree.config(apply_dng_opcodes="list2", verify_raw_checksum=False))
+    out = tree.outbox / "a.dng"
+    assert out.is_file(), sorted(p.name for p in tree.quarantine.rglob("*"))
+    identified = raw_identify(Runner(), out)
+    assert identified.readable, identified.message
+    assert daemon.metrics.snapshot()["unjxld_converted_total"] == 1
+    same = raw_checksum(src) == raw_checksum(out)
+    print(f"list2 {SMALL_JXL_FIXTURE}: readable={identified.readable} raw_checksum_unchanged={same} bytes={out.stat().st_size}")
+
+
 def raw_checksum(path: Path) -> str:
     out = subprocess.run(["dnglab", "analyze", "--raw-checksum", str(path)],
                          capture_output=True, text=True, timeout=600)
@@ -296,7 +309,7 @@ def test_the_ledger_records_the_conversion(tree):
         assert reopened.counts() == {CONVERTED: 1}
         row = reopened.get(content_key(src))
         assert row.rung == "lossless"
-        assert row.dnglab_version == "0.8.0"
+        assert row.dnglab_version == "0.9.0"
         assert row.in_bytes == src.stat().st_size
         assert row.out_bytes == (tree.outbox / "a.dng").stat().st_size
         assert row.secs > 0

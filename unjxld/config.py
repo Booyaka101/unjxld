@@ -14,6 +14,7 @@ from pathlib import Path
 DEFAULT_CONFIG_PATH = "/config/unjxld.toml"
 
 COMPRESSION_CHOICES = ("auto", "lossless", "uncompressed")
+APPLY_DNG_OPCODES_CHOICES = ("auto", "list1", "list2", "list3")
 ORIGINALS_CHOICES = ("keep", "move", "delete")
 LOG_CHOICES = ("json", "text")
 
@@ -48,6 +49,7 @@ class Config:
     convert_timeout: float = 1800.0
     retry_quarantined: bool = False
     verify_raw_checksum: bool = True
+    apply_dng_opcodes: str = "auto"
     auto_skip_jxl: bool = True
 
     @property
@@ -117,6 +119,16 @@ def load(env: dict[str, str] | None = None, config_path: str | os.PathLike[str] 
 def validate(cfg: Config) -> Config:
     if cfg.compression not in COMPRESSION_CHOICES:
         raise ConfigError(f"UNJXLD_COMPRESSION must be one of {'|'.join(COMPRESSION_CHOICES)}, got {cfg.compression!r}")
+    if cfg.apply_dng_opcodes not in APPLY_DNG_OPCODES_CHOICES:
+        raise ConfigError(
+            f"UNJXLD_APPLY_DNG_OPCODES must be one of {'|'.join(APPLY_DNG_OPCODES_CHOICES)}, "
+            f"got {cfg.apply_dng_opcodes!r}"
+        )
+    if cfg.apply_dng_opcodes != "auto" and cfg.verify_raw_checksum:
+        raise ConfigError(
+            f"UNJXLD_APPLY_DNG_OPCODES={cfg.apply_dng_opcodes!r} transforms raw pixel data before "
+            "writing the DNG, so it cannot be combined with UNJXLD_VERIFY_RAW_CHECKSUM=true"
+        )
     if cfg.originals not in ORIGINALS_CHOICES:
         raise ConfigError(f"UNJXLD_ORIGINALS must be one of {'|'.join(ORIGINALS_CHOICES)}, got {cfg.originals!r}")
     if cfg.log not in LOG_CHOICES:

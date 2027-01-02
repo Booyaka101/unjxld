@@ -39,6 +39,7 @@ def test_defaults_match_the_documented_ones(tmp_path):
     assert cfg.retry_quarantined is False
     assert cfg.once is False
     assert cfg.verify_raw_checksum is True
+    assert cfg.apply_dng_opcodes == "auto"
     assert cfg.auto_skip_jxl is True
 
 
@@ -116,6 +117,7 @@ def test_missing_toml_file_is_fine(tmp_path):
 
 @pytest.mark.parametrize(("key", "value"), [
     ("UNJXLD_COMPRESSION", "jpegxl"),
+    ("UNJXLD_APPLY_DNG_OPCODES", "none"),
     ("UNJXLD_ORIGINALS", "archive"),
     ("UNJXLD_LOG", "syslog"),
     ("UNJXLD_SCAN_INTERVAL", "0"),
@@ -210,3 +212,12 @@ def test_norm_uses_realpath_for_symlink_aliases(tmp_path, monkeypatch):
     )
     with pytest.raises(ConfigError, match="inside UNJXLD_INBOX"):
         load(roles(tmp_path, UNJXLD_INBOX=str(inbox), UNJXLD_OUTBOX=str(alias)))
+
+
+@pytest.mark.parametrize("mode", ["list1", "list2", "list3"])
+def test_apply_dng_opcodes_requires_relaxed_raw_checksum(tmp_path, mode):
+    with pytest.raises(ConfigError, match="UNJXLD_VERIFY_RAW_CHECKSUM=true"):
+        load(roles(tmp_path, UNJXLD_APPLY_DNG_OPCODES=mode))
+    cfg = load(roles(tmp_path, UNJXLD_APPLY_DNG_OPCODES=mode, UNJXLD_VERIFY_RAW_CHECKSUM="false"))
+    assert cfg.apply_dng_opcodes == mode
+    assert cfg.verify_raw_checksum is False

@@ -619,3 +619,43 @@ def test_convert_caches_source_raw_checksum_across_rungs(tmp_path):
     assert result.rung == "uncompressed"
     src_cs_calls = [c for c in runner.calls if c == ["dnglab", "analyze", "--raw-checksum", str(src)]]
     assert len(src_cs_calls) == 1
+
+
+def test_convert_argv_passes_apply_dng_opcodes_only_when_not_auto(tmp_path):
+    from unjxld.convert import _convert_argv
+
+    src = tmp_path / "in.dng"
+    dst = tmp_path / "out.dng"
+    assert "--apply-dng-opcodes" not in _convert_argv("lossless", src, dst, False)
+    assert "--apply-dng-opcodes" not in _convert_argv("lossless", src, dst, False, apply_dng_opcodes="auto")
+    argv = _convert_argv("lossless", src, dst, False, apply_dng_opcodes="list2")
+    assert argv == [
+        "dnglab", "-v", "convert",
+        "-c", "lossless",
+        "--embed-raw", "false",
+        "--apply-dng-opcodes", "list2",
+        "-f", str(src), str(dst),
+    ]
+    assert "--apply-dng-opcodes" not in _convert_argv(PROCESS_RAW, src, dst, False, apply_dng_opcodes="list2")
+
+
+def test_pipeline_forwards_apply_dng_opcodes_with_relaxed_checksum(bench):
+    from unjxld.runner import Completed
+
+    orig_run = bench.runner.run
+
+    def run_convert(argv, timeout=None):
+        if argv[:3] == ["dnglab", "-v", "convert"]:
+            bench.runner.calls.append(list(argv))
+            Path(argv[-1]).write_bytes(NON_JXL)
+            return Completed(list(argv), 0, "", "")
+        return orig_run(argv, timeout=timeout)
+
+    bench.runner.run = run_convert
+    src = bench.put("a.dng", JXL_DNG)
+    outcome = bench.pipeline(apply_dng_opcodes="list2", verify_raw_checksum=False).process(src)
+    assert outcome.action == "converted"
+    convert_calls = [c for c in bench.runner.calls if c[:3] == ["dnglab", "-v", "convert"]]
+    assert convert_calls
+    assert "--apply-dng-opcodes" in convert_calls[0]
+    assert "list2" in convert_calls[0]
