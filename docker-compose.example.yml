@@ -1,6 +1,6 @@
 services:
   unjxld:
-    image: ghcr.io/booyaka101/unjxld:0.2.1
+    image: ghcr.io/booyaka101/unjxld:0.3.0
     container_name: unjxld
     restart: unless-stopped
     environment:

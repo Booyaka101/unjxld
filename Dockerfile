@@ -31,7 +31,7 @@ RUN set -eux; \
 FROM debian:${DEBIAN_TAG} AS runtime
 
 ARG DNGLAB_VERSION=0.9.0
-ARG UNJXLD_VERSION=0.2.1
+ARG UNJXLD_VERSION=0.3.0
 
 LABEL org.opencontainers.image.title="unjxld" \
       org.opencontainers.image.version="${UNJXLD_VERSION}" \
